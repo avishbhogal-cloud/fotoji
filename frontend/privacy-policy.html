@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy | Events-In</title>
+    <!-- Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-N1YZYPQZ9R');
+    </script>
+    <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+    <style>
+        /* ==== Same root variables and base styles as index.html ==== */
+        :root {
+            --red: #dc2626;
+            --red-dark: #b91c1c;
+            --navy: #1e3a8a;
+            --navy-dark: #172554;
+            --black: #0a0a0a;
+            --white: #ffffff;
+            --gray-light: #f9fafb;
+            --gray: #6b7280;
+            --gold: #f59e0b;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: var(--white);
+            color: var(--black);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+
+        h1,
+        h2,
+        h3 {
+            line-height: 1.2;
+        }
+
+        h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 3rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+        }
+
+        h2 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin: 2rem 0 1rem;
+            color: var(--navy);
+        }
+
+        h3 {
+            font-size: 1.4rem;
+            font-weight: 600;
+            margin: 1.5rem 0 0.8rem;
+            color: var(--navy);
+        }
+
+        p {
+            font-size: 1rem;
+            color: #4b5563;
+            margin-bottom: 1rem;
+        }
+
+        /* ==== Navbar (same as index) ==== */
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+            z-index: 1000;
+            padding: 1rem 0;
+        }
+
+        .nav-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo img {
+            height: 40px;
+            width: auto;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+        }
+
+        .nav-links a {
+            font-weight: 500;
+            color: var(--black);
+            transition: color 0.3s;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+
+        .nav-links a:hover {
+            color: var(--red);
+        }
+
+        .mobile-menu {
+            display: none;
+            font-size: 1.8rem;
+            cursor: pointer;
+        }
+
+        /* ==== Main content area ==== */
+        .privacy-content {
+            padding: 120px 0 80px;
+            background: var(--white);
+        }
+
+        .privacy-content .container {
+            max-width: 900px;
+            background: var(--white);
+            border-radius: 24px;
+            padding: 2rem;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
+        }
+
+        .privacy-content h1 {
+            color: var(--red);
+            border-bottom: 3px solid var(--red);
+            display: inline-block;
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .privacy-content .last-updated {
+            color: var(--gray);
+            font-size: 0.9rem;
+            margin-bottom: 2rem;
+            font-style: italic;
+        }
+
+        .privacy-content ul,
+        .privacy-content ol {
+            margin: 1rem 0 1rem 2rem;
+            color: #4b5563;
+        }
+
+        .privacy-content li {
+            margin-bottom: 0.5rem;
+        }
+
+        /* ==== Footer (same as index) ==== */
+        footer {
+            background: var(--navy-dark);
+            color: white;
+            padding: 80px 0 40px;
+        }
+
+        .footer-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 3rem;
+            margin-bottom: 4rem;
+        }
+
+        .footer-links h4 {
+            margin-bottom: 1.4rem;
+            color: #fca5a5;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .footer-links a {
+            color: #94a3b8;
+            display: block;
+            margin-bottom: 0.8rem;
+            transition: color 0.3s;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+
+        .footer-links a:hover {
+            color: white;
+        }
+
+        .footer-bottom {
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .copyright {
+            color: #64748b;
+            font-size: 0.9rem;
+        }
+
+        /* ==== Responsive ==== */
+        @media (max-width: 768px) {
+            .nav-links {
+                display: none;
+                flex-direction: column;
+                position: absolute;
+                top: 100%;
+                left: 0;
+                width: 100%;
+                background: white;
+                padding: 2rem;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            }
+
+            .nav-links.active {
+                display: flex;
+            }
+
+            .mobile-menu {
+                display: block;
+            }
+
+            .privacy-content .container {
+                padding: 1.5rem;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            h2 {
+                font-size: 1.6rem;
+            }
+
+            h3 {
+                font-size: 1.2rem;
+            }
+
+            .footer-bottom {
+                flex-direction: column;
+                text-align: center;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                width: 95%;
+            }
+
+            .privacy-content {
+                padding: 100px 0 60px;
+            }
+
+            .privacy-content .container {
+                padding: 1rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+  .footer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    align-items: start;      /* prevents uneven height issues */
+  }
+
+  .footer-grid > div:first-child {
+    margin-bottom: 0;        /* remove extra bottom margin that may cause misalignment */
+  }
+
+  .footer-links {
+    text-align: left;        /* keep left alignment on mobile */
+  }
+
+  .footer-links h4 {
+    font-size: 0.9rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .footer-links a {
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .footer-bottom {
+    flex-direction: column;
+    text-align: center;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
+}
+    </style>
+</head>
+
+<body>
+
+    <!-- Navbar (identical to index) -->
+    <nav>
+        <div class="container nav-container">
+            <div class="logo">
+                <a href="index.html"><img src="images/logo.png" alt="Events In Logo"></a>
+            </div>
+            <div class="nav-links" id="navLinks">
+                <a href="index.html#features">Features</a>
+                <a href="index.html#how">How It Works</a>
+                <a href="index.html#occasions">Occasions</a>
+                <a href="pricing.html">Pricing</a>
+                <a href="index.html#auth-section" class="signup"
+                    style="background: var(--red); color: white; padding: 0.6rem 1.4rem; border-radius: 8px;">Get
+                    Started</a>
+            </div>
+            <div class="mobile-menu" id="mobileMenu">☰</div>
+        </div>
+    </nav>
+
+    <!-- Privacy Policy Content -->
+    <section class="privacy-content">
+        <div class="container">
+            <h1>Privacy Policy</h1>
+            <p class="last-updated">Effective from 1 January 2026</p>
+
+            <p>This privacy policy sets out how L A Media uses and protects any personally identifiable information that
+                you give L A Media when you use this website, www.eventsin.co.za, (“the Website”).</p>
+
+            <p>L A Media is committed to ensuring that your privacy is protected. Should L A Media ask you to provide
+                certain personally identifiable information by which you can be identified when using this website then
+                you can be assured that it will only be used in accordance with this privacy policy which will be
+                updated by L A Media from time to time. You should check this page from time to time to ensure that you
+                are happy with the changes. This policy is effective from 1 January 2026.</p>
+
+            <h2>1. Privacy</h2>
+            <p>L A Media will use the personally identifiable information (PII) that L A Media collects about you
+                lawfully in accordance with all applicable data protection laws enacted in South Africa from time to
+                time.</p>
+            <p>This Policy explains what information L A Media collects on the Website, how L A Media uses, stores and
+                or shares this information, and how such information is maintained by L A Media. This Policy only
+                applies with respect to the information collected on the Website and not in respect to links that is
+                contained on the website.</p>
+            <p>This Policy ensures that any PII that you provide L A Media will remain private and secure. L A Media
+                will not collect sensitive information about you without your consent. You can check and update the
+                information that L A Media holds about you by contacting L A Media using the contact information on the
+                Website.</p>
+
+            <h2>2. Types of Information L A Media collects</h2>
+            <p>L A Media collects the following PII from you:</p>
+            <ul>
+                <li>internet usage information, including your Internet Protocol address (“IP Address”), browsing
+                    habits, click patterns, unique user ID, version of browser software installed, system type, screen
+                    resolutions, colour capabilities, plug-ins, language settings, cookie preferences, search engine
+                    keywords, JavaScript enablement, the content and pages that you access on the Website, and the dates
+                    and times that you visit the Website, paths taken, and time spent on sites and pages within the
+                    Website;</li>
+                <li>additional information that you may provide on a voluntary basis, such as demographic information or
+                    information related to your favourite social networking site (eg. the site name, address and
+                    description), or information relating to your participation in competitions, promotions, surveys,
+                    and/or additional services. To purchase our goods or services you may be requested to provide any or
+                    all of the following information: first and last name, postal address, e-mail address, date of
+                    birth, telephone number and details of a payment mechanism, such as credit card details.</li>
+            </ul>
+
+            <h2>3. The purpose for which L A Media collects this information</h2>
+            <p>As stated above, all PII that is retained by L A Media, is retained in confidence and in accordance with
+                applicable data protection laws in South Africa.</p>
+            <p>We collect the information provided by you to (a) automatically provide you with the latest version of
+                the L A Media application on your system; (b) remember your information so that you will not have to
+                re-enter it during your visit or the next time you access the Website; (c) monitor aggregate Website
+                usage metrics such as total number of visitors and pages accessed; (d) recommend such of our products to
+                you which L A Media believe you might like based on your browsing history; and (e) track your entries,
+                submissions, and status in any promotions or other activities in connection with your usage of the
+                Website; (f) enforce our Terms and Conditions.</p>
+            <p>L A Media uses your Personal and Corporate Details to greet you when you access your account, to manage
+                and administer your use of the Website and fulfill our contractual obligations, including to verify your
+                identity when transacting with L A Media or our business partners;</p>
+            <p>L A Media uses your Contact Details to verify your identity and to inform you of facts relating to your
+                use of the Website (ie to ensure that you receive your products, to facilitate communication between you
+                and our business partners from whom you may have made your purchase, notifications regarding major
+                updates or content you have posted or downloaded from the Website, customer service notifications, and
+                to address copyright infringement or defamation issues). We may also use your Contact Details to inform
+                you of competitions, promotions and special offers from L A Media and/or its partners and/or affiliates,
+                but only if you have give your prior consent to receiving such communications.</p>
+            <p>L A Media uses your Transaction Details to keep transaction records and to comply with our other
+                obligations and enforce our rights as per the Terms and Conditions. We may also use these details to
+                notify you about products or special offers you may be interested in, but only if you have consented to
+                receiving such communications from L A Media and to, on an aggregated anonymous basis, track sales,
+                conduct market research and in so doing improve our product selection and services generally.</p>
+            <p>L A Media may use any Additional Details provided by you to enhance and personalize your browsing
+                experience on the Website and for such other purposes as may be indicated to you at the time you agree
+                to provide such additional details.</p>
+            <p>L A Media uses a Third Party Details to be able to deliver the product you purchased for such third party
+                to him/her and to contact such third party if need be to ensure delivery to him/her. We will not use
+                such Third Party Details for any other purpose. We will never sell or rent your personal information to
+                anyone else for their marketing purposes without your consent.</p>
+            <p>L A Media always reserves the right to disclose PII in order to: (a) comply with applicable laws; (b)
+                respond to governmental enquiries (or enquiries from a legal, governmental or quasi-governmental or
+                local authority agency or Internet protection agency of any type); (c) comply with a valid legal process
+                or procedure; or(d) protect our rights or property, this Website, and/or other users of this Website.
+            </p>
+            <p>Please note that as part of any information sharing which L A Media lists above, L A Media may send your
+                information internationally. Different countries offer varying levels of protection of personal
+                information. By submitting information to us, you acknowledge that provided L A Media have used your
+                data in the ways set out in this Policy, L A Media cannot be held responsible for any use of your data
+                by third parties who receive and process your data. We undertake to make every effort to ensure that
+                your PII is processed only for the purpose set out above, and for no other purpose.</p>
+
+            <h2>4. Widgets and Cookies</h2>
+            <p>L A Media uses “Cookies” (which is specific technology that is used to register user preferences
+                associated with the use of a particular website.) Cookies allow the website publisher to do useful
+                things like find out whether the computer (and probably its user) has visited the website previously. L
+                A Media may also make use of Widgets are interactive mini-programs that run on our Website to provide
+                specific services from another company (e.g. displaying the news, opinions, music, etc.) and these
+                widgets may collect certain of your personal information (eg. your email address). Cookies may also be
+                set by the widget to enable it to function properly.) The information stored in the Cookie is used to
+                identify you and enables L A Media to track the pattern of behavior of visitors to the Website so that L
+                A Media can provide a more efficient and personalized service. You can usually modify your browser to
+                prevent cookie use – but if you do this, the service (and the Website) may not work properly. As stated
+                above, most of our business partners (e.g. advertisers) use their own Cookies and/or widgets on our
+                Website and L A Media has no access to or control over such cookies or widgets. Information collected by
+                any such cookie or widget is governed by the privacy policy of the company that created it, and not by L
+                A Media. This Policy covers the use of cookies and widgets used by L A Media only and does not cover the
+                use of cookies or widgets by any third party advertisers on the Website.</p>
+
+            <h2>5. Security and retention</h2>
+            <p>L A Media has put in place a number of measures to ensure that your PII is secure, including Payfast
+                South Africa/securenet/paypal technology to process payments, and password protection on user accounts.
+                However, any one who may have access to your L A Media account will also be able to access your PII. L A
+                Media uses computer safeguards such as firewalls and data encryption, enforces physical access controls
+                to its buildings and files and authorizes access to personal information only for those employees who
+                require it to fulfill their job responsibilities.</p>
+            <p>You should not divulge your Account password to anyone. We will never ask you for your password in an
+                unsolicited telephone call or e-mail. YOU ARE RESPONSIBLE FOR MAINTAINING THE SECRECY OF YOUR UNIQUE
+                PASSWORD AND ACCOUNT INFORMATION AT ALL TIMES.</p>
+            <p>If you are a legal entity and not an individual, L A Media will liaise only with your named contact or
+                alternative contact provided by your named contact. It is your responsibility to let L A Media know of
+                any changes to your named contact. The PII which L A Media hold will be held securely within our systems
+                in accordance with our internal security policy and the law.</p>
+            <p>Unfortunately, transmitting data over the internet cannot be warranted to be 100% secure and whilst L A
+                Media takes all reasonable precautions to safeguard this information, L A Media may be unable to prevent
+                unauthorized access to such information by third parties or inadvertent disclosure of such information
+                during transit and L A Media are not responsible for any actions taken by such third parties. You
+                acknowledge this risk when communicating with and transacting on the Website.</p>
+
+            <h2>6. Transfer in Certain Circumstances</h2>
+            <p>If there is a sale, merger, change in control, transfer of substantial assets, re-organization or
+                liquidation of L A Media, then, in L A Media’s sole discretion, L A Media may transfer, sell or assign
+                information collected on and through this Website (including, without limitation, PII and other
+                information), to one or more relevant third parties.</p>
+
+            <h2>7. Non personal information</h2>
+            <p>Notwithstanding anything contained in this Policy regarding your information, the following information
+                is not regarded as personal information for purposes of this Policy:</p>
+            <ul>
+                <li>Permanently de-identified information that does not relate and/or cannot be traced back to you
+                    specifically. We may compile, use, share and otherwise process such information as L A Media deems
+                    fit.</li>
+                <li>Non-personal statistical information collected and compiled by us. We own and retain all rights in
+                    such information.</li>
+                <li>Information which you have provided voluntarily in an open, public environment or forum including
+                    (without limitation) any blog, chat room, albums, community, classifieds or discussion board.
+                    Because the information has been disclosed in a public forum, it is no longer confidential and does
+                    not constitute personal information subject to protection under this Policy. Since such public
+                    environments are accessible by third parties, it is possible that third parties may collect and
+                    collate and use such information for their own purposes and you should accordingly be careful when
+                    deciding to share any of your personal information in such public environments.</li>
+            </ul>
+
+            <h2>8. Customer Service</h2>
+            <p>If you have any questions or concerns, please feel free to contact L A Media at email address <a
+                    href="mailto:info@lamedia.co.za" style="color: var(--red);">info@lamedia.co.za</a>.</p>
+
+            <h2>9. Changes to this Policy</h2>
+            <p>Please note that this Policy forms part of the Terms &amp; Conditions for use of this Website and forms
+                part of the Agreement between you and us. We review this Policy from time to time, to ensure that it
+                reflects how L A Media uses your information, and accordingly L A Media may, from time to time, amend
+                this Policy, in whole or part, in our sole discretion. Any changes to this Policy will be effective
+                immediately upon the posting of the revised policy on the Website.</p>
+            <p>In the event of any material change to this Policy, L A Media will announce the change either: (a) on the
+                home page of the Website, or (b) by email, if L A Media have your email address. However, in any event,
+                by continuing to use the Website following any changes, you will be deemed to have agreed to such
+                changes. Accordingly, please review this page frequently so that you are aware of any changes.</p>
+            <p>We require you to please read this Policy carefully. By accessing or using the Website, you acknowledge
+                that you have read all of the terms of this Policy and the Website’s Terms and Conditions, and that you
+                understand, accept and agree to be bound by, all of the provisions of this Policy and the Terms and
+                Conditions.</p>
+        </div>
+    </section>
+
+    <!-- Footer (same as index) -->
+<footer>
+    <div class="container">
+        <div class="footer-grid">
+            <!-- Logo + description + social icons -->
+            <div>
+                <div class="logo" style="margin-bottom:1rem;">
+                    <img src="images/logo.png" alt="Events In" style="height:35px; filter:brightness(0) invert(1);">
+                </div>
+                <p style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
+                    Collect every moment from your event guests — simple, secure, no apps needed.
+                </p>
+                <div style="margin-top:1rem; display:flex; gap:1rem;">
+                    <a href="https://www.instagram.com/events_in_za/" target="_blank"
+                        style="color:#64748b; font-size:1.2rem;">
+                        <i class="fab fa-instagram"></i>
+                    </a>
+                    <a href="https://www.facebook.com/eventsinza" target="_blank"
+                        style="color:#64748b; font-size:1.2rem;">
+                        <i class="fab fa-facebook"></i>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Product (now includes Contact) -->
+            <div class="footer-links">
+                <h4>Product</h4>
+                <a href="index.html#features">Features</a>
+                <a href="index.html#how">How It Works</a>
+                <a href="index.html#occasions">Occasions</a>
+                <a href="pricing.html">Pricing</a>
+                <a href="contact-us.html">Contact</a>
+            </div>
+
+            <!-- Legal -->
+            <div class="footer-links">
+                <h4>Legal</h4>
+                <a href="privacy-policy.html">Privacy Policy</a>
+                <a href="terms-and-conditions.html">Terms of Service</a>
+                <a href="refunds-cancellations.html">Refund Policy</a>
+                <a href="disclaimer.html">Disclaimer</a>
+                <a href="content-moderation.html">Content Moderation</a>
+                <a href="acceptable-use.html">Acceptable Use</a>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <div class="copyright">© 2026 Events-In. All rights reserved.</div>
+            <div class="copyright">Made by 6th Tally</div>
+        </div>
+    </div>
+</footer>
+    <!-- Simple JS for mobile menu toggle (same as index) -->
+    <script>
+        const mobileMenu = document.getElementById('mobileMenu');
+        const navLinks = document.getElementById('navLinks');
+        if (mobileMenu && navLinks) {
+            mobileMenu.addEventListener('click', () => {
+                navLinks.classList.toggle('active');
+                mobileMenu.textContent = navLinks.classList.contains('active') ? '✕' : '☰';
+            });
+        }
+    </script>
+</body>
+
+</html>

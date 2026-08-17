@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pricing - Events In</title>
+  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-N1YZYPQZ9R');
+  </script>
+  <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --red: #dc2626;
+      --red-dark: #b91c1c;
+      --navy: #1e3a8a;
+      --navy-dark: #172554;
+      --white: #ffffff;
+      --gray-light: #f9fafb;
+      --gray: #6b7280;
+      --black: #0a0a0a;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: var(--white);
+      color: var(--black);
+      overflow-x: hidden;
+    }
+
+    .container {
+      width: 90%;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    /* ===== NAVBAR ===== */
+    nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+      z-index: 1000;
+      padding: 1rem 0;
+    }
+
+    .nav-container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo img {
+      height: 36px;
+      width: auto;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.5rem;
+      align-items: center;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+
+    .nav-links a {
+      font-weight: 500;
+      color: var(--black);
+      text-decoration: none;
+      font-size: 0.95rem;
+      transition: color 0.3s;
+    }
+
+    .nav-links a:hover {
+      color: var(--red);
+    }
+
+    .nav-links a.active {
+      color: var(--red);
+      font-weight: 700;
+    }
+
+    .auth-buttons {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .auth-buttons a {
+      padding: 0.6rem 1.4rem;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: all 0.3s;
+      text-decoration: none;
+      font-size: 0.95rem;
+    }
+
+    .btn-login {
+      background: var(--red);
+      color: white !important;
+    }
+
+    .btn-login:hover {
+      background: var(--red-dark);
+      transform: translateY(-1px);
+    }
+
+    .mobile-menu {
+      display: none;
+      font-size: 1.8rem;
+      cursor: pointer;
+      background: none;
+      border: none;
+    }
+
+    /* ===== PAGE HERO ===== */
+    .page-hero {
+      padding: 100px 0 50px;
+      background: linear-gradient(135deg, var(--navy-dark) 0%, var(--navy) 100%);
+      text-align: center;
+      color: white;
+    }
+
+    .page-hero h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: 2.6rem;
+      font-weight: 800;
+      margin-bottom: 0.8rem;
+      color: white;
+    }
+
+    .page-hero p {
+      font-size: 1.05rem;
+      color: #cbd5e1;
+      max-width: 520px;
+      margin: 0 auto;
+    }
+
+    /* ===== PRICING SECTION ===== */
+    .pricing-section {
+      padding: 50px 0;
+      background: var(--gray-light);
+      position: relative;
+    }
+
+    .pricing-section::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--red), var(--navy));
+    }
+
+    /* Always 2x2 grid */
+    .price-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.25rem;
+      max-width: 820px;
+      margin: 0 auto 2.5rem;
+      align-items: stretch;
+    }
+
+    .price-card {
+      background: var(--white);
+      border-radius: 18px;
+      padding: 2rem 1.75rem;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.07);
+      transition: all 0.4s ease;
+      position: relative;
+      border: 2px solid transparent;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .price-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: #e5e7eb;
+    }
+
+    .price-card.popular {
+      border-color: var(--red);
+      box-shadow: 0 20px 50px rgba(220, 38, 38, 0.15);
+    }
+
+    .price-card.popular::before {
+      background: var(--red);
+      height: 5px;
+    }
+
+    .price-card:hover {
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
+    }
+
+    .price-badge {
+      position: absolute;
+      top: 0.9rem;
+      right: 0.9rem;
+      background: var(--red);
+      color: white;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    .price-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 0.3rem;
+      color: var(--navy);
+    }
+
+    .price-amount {
+      font-size: 2.4rem;
+      font-weight: 800;
+      color: var(--red);
+      line-height: 1;
+      margin: 0.6rem 0;
+    }
+
+    .price-amount span {
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--gray);
+    }
+
+    .price-uploads {
+      font-size: 0.95rem;
+      color: var(--gray);
+      margin-bottom: 1rem;
+    }
+
+    .price-features {
+      list-style: none;
+      text-align: left;
+      margin: 1rem 0 1.5rem;
+      flex: 1;
+    }
+
+    .price-features li {
+      padding: 0.4rem 0;
+      color: #374151;
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .price-features li i {
+      width: 16px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .price-features li i.fa-check {
+      color: #10b981;
+    }
+
+    .price-features li i.fa-times {
+      color: #ef4444;
+    }
+
+    .price-cta {
+      display: block;
+      width: 100%;
+      padding: 0.85rem;
+      background: var(--red);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.3s;
+      text-decoration: none;
+      text-align: center;
+      font-family: 'Poppins', sans-serif;
+      margin-top: auto;
+    }
+
+    .price-cta:hover {
+      background: var(--red-dark);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.3);
+    }
+
+    /* ===== TRUST BADGES ===== */
+    .trust-badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    .trust-badge {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 999px;
+      padding: 0.5rem 1rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #374151;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    }
+
+    .trust-badge i {
+      color: var(--red);
+    }
+
+    /* ===== AUTH CARD ===== */
+    .auth-section {
+      padding: 50px 0;
+      background: white;
+    }
+
+    .auth-card {
+      background: var(--gray-light);
+      padding: 2.5rem 2rem;
+      max-width: 460px;
+      margin: 0 auto;
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.08);
+    }
+
+    .auth-card h2 {
+      font-size: 1.6rem;
+      text-align: center;
+      color: var(--navy);
+      margin-bottom: 0.4rem;
+    }
+
+    .auth-card>p {
+      text-align: center;
+      margin-bottom: 1.5rem;
+      color: var(--gray);
+      font-size: 0.9rem;
+    }
+
+    .auth-label {
+      display: block;
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin: 0.9rem 0 0.35rem;
+      color: #374151;
+    }
+
+    .auth-input {
+      width: 100%;
+      padding: 0.85rem 1rem;
+      border: 2px solid #e5e7eb;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-family: 'Poppins', sans-serif;
+      transition: border-color 0.3s;
+      outline: none;
+    }
+
+    .auth-input:focus {
+      border-color: var(--red);
+    }
+
+    #selectedPlanBadge {
+      text-align: center;
+      color: var(--navy);
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin: 0.75rem 0 0;
+      min-height: 1.2em;
+    }
+
+    .btn-register {
+      width: 100%;
+      margin: 1.2rem 0 0.75rem;
+      display: block;
+      text-align: center;
+      background: var(--red);
+      color: white;
+      padding: 0.95rem 2.5rem;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 700;
+      transition: all 0.3s;
+      border: none;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      box-shadow: 0 4px 20px rgba(220, 38, 38, 0.3);
+    }
+
+    .btn-register:hover {
+      background: var(--red-dark);
+    }
+
+    .btn-register:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .btn-login-existing {
+      width: 100%;
+      padding: 0.95rem;
+      background: transparent;
+      border: 2px solid var(--navy);
+      color: var(--navy);
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-family: 'Poppins', sans-serif;
+      transition: all 0.3s;
+    }
+
+    .btn-login-existing:hover {
+      background: var(--navy);
+      color: white;
+    }
+
+    .auth-msg {
+      text-align: center;
+      padding: 0.7rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      margin-bottom: 0.75rem;
+      display: none;
+    }
+
+    .auth-msg.error {
+      background: #fee2e2;
+      color: #991b1b;
+      display: block;
+    }
+
+    .auth-msg.success {
+      background: #d1fae5;
+      color: #065f46;
+      display: block;
+    }
+
+    .auth-msg.info {
+      background: #dbeafe;
+      color: #1e40af;
+      display: block;
+    }
+
+    /* ===== FOOTER ===== */
+    footer {
+      background: var(--navy-dark);
+      color: white;
+      padding: 60px 0 30px;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 2rem;
+      margin-bottom: 2rem;
+    }
+
+    .footer-links h4 {
+      margin-bottom: 1.2rem;
+      color: #fca5a5;
+      font-size: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .footer-links a {
+      color: #94a3b8;
+      display: block;
+      margin-bottom: 0.7rem;
+      transition: color 0.3s;
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+
+    .footer-links a:hover {
+      color: white;
+    }
+
+    .footer-bottom {
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .copyright {
+      color: #64748b;
+      font-size: 0.85rem;
+    }
+
+    /* ===== RESPONSIVE ===== */
+    @media (max-width: 768px) {
+      .nav-links {
+        display: none;
+        flex-direction: column;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        width: 100%;
+        background: white;
+        padding: 1.5rem;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+      }
+
+      .nav-links.active {
+        display: flex;
+      }
+
+      .auth-buttons {
+        flex-direction: column;
+        gap: 0.8rem;
+        margin-top: 1rem;
+      }
+
+      .mobile-menu {
+        display: block;
+      }
+
+      .page-hero h1 {
+        font-size: 2rem;
+      }
+
+      .price-grid {
+        gap: 0.85rem;
+        max-width: 100%;
+      }
+
+      .price-card {
+        padding: 1.25rem 1rem;
+      }
+
+      .price-amount {
+        font-size: 1.9rem;
+      }
+
+      .price-badge {
+        font-size: 0.6rem;
+        padding: 0.2rem 0.55rem;
+        top: 0.6rem;
+        right: 0.6rem;
+      }
+
+      .auth-card {
+        padding: 1.75rem 1.25rem;
+        margin: 0 0.5rem;
+      }
+
+      .footer-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 1.5rem;
+        align-items: start;
+      }
+
+      .footer-links h4 {
+        font-size: 0.9rem;
+        margin-bottom: 0.8rem;
+      }
+
+      .footer-links a {
+        font-size: 0.85rem;
+        margin-bottom: 0.5rem;
+      }
+
+      .footer-bottom {
+        flex-direction: column;
+        text-align: center;
+        gap: 0.5rem;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .footer-grid {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+    }
+
+    @media (max-width: 400px) {
+      .price-card {
+        padding: 1rem 0.85rem;
+      }
+
+      .price-amount {
+        font-size: 1.6rem;
+      }
+
+      .price-title {
+        font-size: 1rem;
+      }
+
+      .price-features li {
+        font-size: 0.8rem;
+      }
+
+      .price-cta {
+        font-size: 0.85rem;
+        padding: 0.75rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Navbar -->
+  <nav>
+    <div class="container nav-container">
+      <div class="logo">
+        <a href="index.html"><img src="images/logo.png" alt="Events In Logo"></a>
+      </div>
+      <div class="nav-links" id="navLinks">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#how">How It Works</a>
+        <a href="index.html#occasions">Occasions</a>
+        <a href="pricing.html" class="active">Pricing</a>
+        <div class="auth-buttons">
+          <a href="dashboard.html" class="btn-login">Log In</a>
+        </div>
+      </div>
+      <button class="mobile-menu" id="mobileMenu"><i class="fas fa-bars"></i></button>
+    </div>
+  </nav>
+
+  <!-- Page Hero -->
+  <div class="page-hero">
+    <div class="container">
+      <h1>Simple, Honest Pricing</h1>
+      <p>No subscriptions. No surprises. Pay once per event and you're done.</p>
+    </div>
+  </div>
+
+  <!-- Pricing -->
+  <section class="pricing-section">
+    <div class="container">
+
+      <div class="price-grid">
+
+        <!-- Starter -->
+        <div class="price-card">
+          <div class="price-badge">FREE</div>
+          <div class="price-title">Starter</div>
+          <div class="price-amount">R0 <span>/ event</span></div>
+          <div class="price-uploads">Up to 5 photos</div>
+          <ul class="price-features">
+            <li><i class="fas fa-check"></i> QR Code</li>
+            <li><i class="fas fa-check"></i> Custom event name</li>
+            <li><i class="fas fa-times"></i> No ZIP download</li>
+            <li><i class="fas fa-times"></i> No 30-day access</li>
+          </ul>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('free','0')">Start for Free</a>
+        </div>
+
+        <!-- Personal -->
+        <div class="price-card">
+          <div class="price-title">Personal</div>
+          <div class="price-amount">R150 <span>/ event</span></div>
+          <div class="price-uploads">Up to 100 photos</div>
+          <ul class="price-features">
+            <li><i class="fas fa-check"></i> QR Code</li>
+            <li><i class="fas fa-check"></i> Custom event name</li>
+            <li><i class="fas fa-check"></i> Download ZIP</li>
+            <li><i class="fas fa-check"></i> 30-day access to download images</li>
+          </ul>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('50','15000')">Choose Plan</a>
+        </div>
+
+        <!-- Event -->
+        <div class="price-card popular">
+          <div class="price-badge">MOST POPULAR</div>
+          <div class="price-title">Event</div>
+          <div class="price-amount">R250 <span>/ event</span></div>
+          <div class="price-uploads">Up to 200 photos</div>
+          <ul class="price-features">
+            <li><i class="fas fa-check"></i> QR Code</li>
+            <li><i class="fas fa-check"></i> Custom event name</li>
+            <li><i class="fas fa-check"></i> Download ZIP</li>
+            <li><i class="fas fa-check"></i> 30-day access to download images</li>
+          </ul>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('150','25000')">Choose Plan</a>
+        </div>
+
+        <!-- Pro -->
+        <div class="price-card">
+          <div class="price-title">Pro</div>
+          <div class="price-amount">R500 <span>/ event</span></div>
+          <div class="price-uploads">Up to 500 photos</div>
+          <ul class="price-features">
+            <li><i class="fas fa-check"></i> QR Code</li>
+            <li><i class="fas fa-check"></i> Custom event name</li>
+            <li><i class="fas fa-check"></i> Download ZIP</li>
+            <li><i class="fas fa-check"></i> 30-day access to download images</li>
+          </ul>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('500','50000')">Choose Plan</a>
+        </div>
+
+      </div>
+
+      <!-- Trust Badges -->
+      <div class="trust-badges">
+        <div class="trust-badge"><i class="fas fa-lock"></i> Secure Payments via Payfast</div>
+        <div class="trust-badge"><i class="fas fa-shield-alt"></i> Firebase Protected Storage</div>
+        <div class="trust-badge"><i class="fas fa-headset"></i> Local SA Support</div>
+        <div class="trust-badge"><i class="fas fa-bolt"></i> Instant Setup</div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Auth / Register Section -->
+  <section class="auth-section" id="auth-section">
+    <div class="container">
+      <div class="auth-card">
+        <h2>Login / Register</h2>
+        <p>Create your account or log in to access your event dashboard</p>
+        <div id="authMsg" class="auth-msg"></div>
+        <label class="auth-label">Email Address</label>
+        <input type="email" id="email" class="auth-input" required placeholder="you@example.com" />
+        <label class="auth-label">Password</label>
+        <input type="password" id="password" class="auth-input" required minlength="6"
+          placeholder="Min. 6 characters" />
+        <p id="selectedPlanBadge"></p>
+        <button id="registerBtn" class="btn-register">Register &amp; Pay</button>
+        <button id="loginBtn" class="btn-login-existing">Login to Existing Account</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="footer-grid">
+        <!-- Logo + description + social icons -->
+        <div>
+          <div class="logo" style="margin-bottom:1rem;">
+            <img src="images/logo.png" alt="Events In" style="height:35px; filter:brightness(0) invert(1);">
+          </div>
+          <p style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
+            Collect every moment from your event guests — simple, secure, no apps needed.
+          </p>
+          <div style="margin-top:1rem; display:flex; gap:1rem;">
+            <a href="https://www.instagram.com/events_in_za/" target="_blank" style="color:#64748b; font-size:1.2rem;">
+              <i class="fab fa-instagram"></i>
+            </a>
+            <a href="https://www.facebook.com/eventsinza" target="_blank" style="color:#64748b; font-size:1.2rem;">
+              <i class="fab fa-facebook"></i>
+            </a>
+          </div>
+        </div>
+
+        <!-- Product (includes Contact) -->
+        <div class="footer-links">
+          <h4>Product</h4>
+          <a href="index.html#features">Features</a>
+          <a href="index.html#how">How It Works</a>
+          <a href="index.html#occasions">Occasions</a>
+          <a href="pricing.html">Pricing</a>
+          <a href="contact-us.html">Contact</a>
+        </div>
+
+        <!-- Legal -->
+        <div class="footer-links">
+          <h4>Legal</h4>
+          <a href="privacy-policy.html">Privacy Policy</a>
+          <a href="terms-and-conditions.html">Terms of Service</a>
+          <a href="refunds-cancellations.html">Refund Policy</a>
+          <a href="disclaimer.html">Disclaimer</a>
+          <a href="content-moderation.html">Content Moderation</a>
+          <a href="acceptable-use.html">Acceptable Use</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div class="copyright">© 2026 Events-In. All rights reserved.</div>
+        <div class="copyright">Made by 6th Tally</div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const BACKEND_URL = 'https://events-in-backend.vercel.app';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
+      authDomain: "events-in-2ff62.firebaseapp.com",
+      projectId: "events-in-2ff62",
+      storageBucket: "events-in-2ff62.firebasestorage.app",
+      messagingSenderId: "716617335256",
+      appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+
+    let selectedPlan = 'free';
+    let selectedAmount = '0';
+
+    function showMsg(text, type) {
+      const el = document.getElementById('authMsg');
+      el.textContent = text;
+      el.className = `auth-msg ${type}`;
+    }
+
+    function selectPlan(plan, amount) {
+      selectedPlan = plan;
+      selectedAmount = amount;
+      const labels = { 'free': 'Free', '50': 'Personal – R150', '150': 'Event – R250', '500': 'Pro – R500' };
+      const badge = document.getElementById('selectedPlanBadge');
+      if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
+      document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // ========== AUTO-SELECT PLAN FROM URL ==========
+    function handleUrlPlan() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const plan = urlParams.get('plan');
+      if (!plan) return;
+
+      const planMap = {
+        free: { plan: 'free', amount: '0' },
+        personal: { plan: '50', amount: '15000' },
+        event: { plan: '150', amount: '25000' },
+        pro: { plan: '500', amount: '50000' }
+      };
+      const matched = planMap[plan.toLowerCase()];
+      if (matched) {
+        selectPlan(matched.plan, matched.amount);
+        setTimeout(() => {
+          document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', handleUrlPlan);
+
+    auth.onAuthStateChanged(user => {
+      if (user) {
+        const badge = document.getElementById('selectedPlanBadge');
+        if (badge && !badge.textContent.startsWith('Selected:')) {
+          badge.textContent = 'Logged in as ' + user.email;
+        }
+      }
+    });
+
+    document.getElementById('registerBtn').addEventListener('click', async () => {
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const btn = document.getElementById('registerBtn');
+
+      if (!email || !password) { showMsg('Please fill in email and password.', 'error'); return; }
+
+      const plan = selectedPlan;
+      const amount = selectedAmount;
+
+      if (plan === 'free' || amount === '0') {
+        btn.disabled = true;
+        btn.textContent = 'Creating account...';
+        try {
+          const res = await fetch(`${BACKEND_URL}/api/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password, plan })
+          });
+          const data = await res.json();
+          if (data.error) throw new Error(data.error);
+
+          showMsg('Account created! Signing you in...', 'success');
+
+          await auth.signInWithEmailAndPassword(email, password);
+          window.location.href = 'dashboard.html';
+
+        } catch (err) {
+          showMsg(err.message, 'error');
+          btn.disabled = false;
+          btn.textContent = 'Register & Pay';
+        }
+        return;
+      }
+
+      const m_payment_id = `${email}_${Date.now()}`;
+      sessionStorage.setItem('pending_email', email);
+      sessionStorage.setItem('pending_password', password);
+      sessionStorage.setItem('pending_plan', plan);
+      sessionStorage.setItem('pending_payment_id', m_payment_id);
+
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = 'https://www.payfast.co.za/eng/process';
+
+      const fields = {
+        merchant_id: '23385447',
+        merchant_key: 'fonwbbpnwy1gx',
+        return_url: `${window.location.origin}/dashboard.html`,
+        cancel_url: `${window.location.origin}/pricing.html`,
+        notify_url: `${BACKEND_URL}/api/payfast-notify`,
+        m_payment_id,
+        amount: (parseInt(amount) / 100).toFixed(2),
+        item_name: `${plan} Photos Plan`,
+        custom_str1: email,
+        custom_str2: plan
+      };
+
+      for (const [key, value] of Object.entries(fields)) {
+        const input = document.createElement('input');
+        input.type = 'hidden'; input.name = key; input.value = value;
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+    });
+
+    document.getElementById('loginBtn').addEventListener('click', async () => {
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      if (!email || !password) { showMsg('Please fill in all fields.', 'error'); return; }
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+        window.location.href = 'dashboard.html';
+      } catch (err) {
+        showMsg('Login failed: ' + err.message, 'error');
+      }
+    });
+
+    document.getElementById('mobileMenu').addEventListener('click', () => {
+      document.getElementById('navLinks').classList.toggle('active');
+    });
+  </script>
+</body>
+
+</html>

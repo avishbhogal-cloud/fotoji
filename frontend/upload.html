@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upload Your Photos - Events In</title>
+  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-N1YZYPQZ9R');
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --red: #dc2626;
+      --navy: #1e3a8a;
+      --green: #10b981;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: linear-gradient(135deg, #f9fafb 0%, #f0f4ff 100%);
+      min-height: 100vh;
+      padding: 20px;
+      color: #111;
+    }
+
+    .container {
+      max-width: 640px;
+      margin: 40px auto;
+      background: white;
+      padding: 2.5rem;
+      border-radius: 24px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.1);
+    }
+
+    .logo-header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    h1 {
+      text-align: center;
+      color: var(--navy);
+      font-size: 1.8rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .event-name-display {
+      text-align: center;
+      color: var(--red);
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-bottom: 2rem;
+    }
+
+    #dropZone {
+      border: 3px dashed #dc2626;
+      border-radius: 20px;
+      padding: 50px 20px;
+      text-align: center;
+      background: #fef2f2;
+      margin-bottom: 2rem;
+      cursor: pointer;
+      transition: all 0.3s;
+    }
+
+    #dropZone:hover,
+    #dropZone.drag-over {
+      background: #fee2e2;
+      border-color: #b91c1c;
+      transform: scale(1.01);
+    }
+
+    .drop-icon {
+      font-size: 3rem;
+      margin-bottom: 0.8rem;
+      color: var(--red);
+    }
+
+    #dropZone h3 {
+      color: var(--navy);
+      margin-bottom: 0.4rem;
+      font-size: 1.2rem;
+    }
+
+    #dropZone p {
+      color: #6b7280;
+      font-size: 0.9rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .browse-btn {
+      display: inline-block;
+      padding: 0.7rem 2rem;
+      border-radius: 999px;
+      border: 2px solid var(--red);
+      color: var(--red);
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.9rem;
+      background: white;
+    }
+
+    .browse-btn:hover {
+      background: var(--red);
+      color: white;
+    }
+
+    #fileInput {
+      display: none;
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 1.5rem;
+    }
+
+    .preview-item {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 1;
+      background: #f3f4f6;
+    }
+
+    .preview-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .preview-item .pdf-preview {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #f3f4f6;
+      gap: 6px;
+    }
+
+    .preview-item .pdf-preview i {
+      font-size: 2rem;
+      color: var(--red);
+    }
+
+    .preview-item .pdf-preview span {
+      font-size: 0.7rem;
+      color: #6b7280;
+      text-align: center;
+      padding: 0 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 90%;
+    }
+
+    .preview-item .remove-btn {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      background: rgba(0, 0, 0, 0.6);
+      color: white;
+      border: none;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      cursor: pointer;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .preview-item .progress-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: white;
+    }
+
+    .progress-bar-outer {
+      width: 80%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 3px;
+      margin-top: 8px;
+    }
+
+    .progress-bar-inner {
+      height: 100%;
+      background: var(--green);
+      border-radius: 3px;
+      transition: width 0.3s;
+    }
+
+    /* Consent checkbox styling */
+    .consent-container {
+      margin: 1rem 0 1.2rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #fef9e3;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border-left: 4px solid var(--red);
+    }
+
+    .consent-container input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .consent-container label {
+      font-size: 0.85rem;
+      color: #374151;
+      font-weight: 500;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .consent-container label a {
+      color: var(--red);
+      text-decoration: none;
+    }
+
+    .consent-container label a:hover {
+      text-decoration: underline;
+    }
+
+    .upload-btn {
+      width: 100%;
+      padding: 1rem;
+      background: linear-gradient(135deg, var(--red), #b91c1c);
+      color: white;
+      border: none;
+      border-radius: 14px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      transition: all 0.2s;
+      margin-bottom: 1rem;
+    }
+
+    .upload-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(220, 38, 38, 0.3);
+    }
+
+    .upload-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .quota-bar {
+      background: #f3f4f6;
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .quota-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: #6b7280;
+      margin-bottom: 6px;
+    }
+
+    .quota-track {
+      height: 8px;
+      background: #e5e7eb;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .quota-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green), #059669);
+      border-radius: 4px;
+      transition: width 0.5s;
+    }
+
+    .quota-fill.warning {
+      background: linear-gradient(90deg, #f59e0b, #d97706);
+    }
+
+    .quota-fill.danger {
+      background: linear-gradient(90deg, var(--red), #b91c1c);
+    }
+
+    .status-msg {
+      text-align: center;
+      padding: 0.8rem;
+      border-radius: 10px;
+      margin-bottom: 1rem;
+      font-weight: 500;
+      font-size: 0.9rem;
+      display: none;
+    }
+
+    .status-msg.success {
+      background: #d1fae5;
+      color: #065f46;
+      display: block;
+    }
+
+    .status-msg.error {
+      background: #fee2e2;
+      color: #991b1b;
+      display: block;
+    }
+
+    .status-msg.info {
+      background: #dbeafe;
+      color: #1e40af;
+      display: block;
+    }
+
+    .login-section {
+      background: #f9fafb;
+      border-radius: 16px;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    .login-section h3 {
+      color: var(--navy);
+      margin-bottom: 0.5rem;
+    }
+
+    .login-section p {
+      color: #6b7280;
+      font-size: 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .input-group {
+      margin-bottom: 1rem;
+      text-align: left;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 4px;
+    }
+
+    .input-group input {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 2px solid #e5e7eb;
+      border-radius: 10px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.9rem;
+      transition: border-color 0.2s;
+    }
+
+    .input-group input:focus {
+      outline: none;
+      border-color: var(--red);
+    }
+
+    .login-btn {
+      width: 100%;
+      padding: 0.9rem;
+      background: var(--navy);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .login-btn:hover {
+      background: #1e40af;
+    }
+
+    .guest-note {
+      margin-top: 1rem;
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+
+    .user-info {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f0f4ff;
+      border-radius: 12px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1.5rem;
+      font-size: 0.85rem;
+    }
+
+    .user-info .email {
+      color: var(--navy);
+      font-weight: 600;
+    }
+
+    .logout-btn {
+      background: none;
+      border: 1px solid #cbd5e1;
+      color: #64748b;
+      border-radius: 8px;
+      padding: 4px 12px;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.8rem;
+    }
+
+    .logout-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .rejected-msg {
+      background: #fef3c7;
+      color: #92400e;
+      border-radius: 10px;
+      padding: 0.7rem 1rem;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+      display: none;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 10px;
+      }
+
+      .container {
+        padding: 1.5rem 1.2rem;
+        margin: 10px auto;
+        border-radius: 16px;
+      }
+
+      h1 {
+        font-size: 1.4rem;
+      }
+
+      #dropZone {
+        padding: 30px 15px;
+      }
+
+      .preview-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .upload-btn {
+        font-size: 1rem;
+        padding: 0.85rem;
+      }
+
+      .user-info {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        font-size: 0.78rem;
+      }
+
+      .quota-bar {
+        padding: 0.75rem;
+      }
+
+      .consent-container {
+        padding: 10px 12px;
+      }
+
+      .consent-container label {
+        font-size: 0.78rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="logo-header">
+      <a href="index.html"><img src="images/logo.png" alt="Events In" style="height:48px;margin-bottom:0.5rem"></a>
+    </div>
+    <div class="event-name-display" id="eventNameDisplay">Share Your Memories</div>
+
+    <!-- Login Section -->
+    <div id="loginSection" class="login-section" style="display:none">
+      <h3>Sign in to Upload</h3>
+      <p>Enter your email and password to access your event gallery</p>
+      <div class="input-group">
+        <label>Email</label>
+        <input type="email" id="loginEmail" placeholder="you@example.com" />
+      </div>
+      <div class="input-group">
+        <label>Password</label>
+        <input type="password" id="loginPassword" placeholder="Your password" />
+      </div>
+      <div id="loginError" class="status-msg error"></div>
+      <button class="login-btn" onclick="doLogin()">Sign In</button>
+      <p class="guest-note">Don't have an account? <a href="index.html" style="color:var(--red)">Register here</a></p>
+    </div>
+
+    <!-- Upload Section -->
+    <div id="uploadSection" style="display:none">
+      <div class="user-info">
+        <span class="email" id="userEmail"></span>
+        <button class="logout-btn" onclick="doLogout()">Logout</button>
+      </div>
+
+      <div class="quota-bar">
+        <div class="quota-label">
+          <span>Photos used</span>
+          <span id="quotaText">0 / 5</span>
+        </div>
+        <div class="quota-track">
+          <div class="quota-fill" id="quotaFill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <div id="statusMsg" class="status-msg"></div>
+      <div id="rejectedMsg" class="rejected-msg"></div>
+
+      <div id="dropZone">
+        <div class="drop-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+        <h3>Drop your photos here</h3>
+        <p>Accepts JPG, PNG, WebP, GIF, HEIC, PDF (max 50MB each)</p>
+        <label class="browse-btn" for="fileInput">Browse Files</label>
+        <input type="file" id="fileInput" multiple
+          accept="image/jpeg,image/jpg,image/png,image/webp,image/gif,image/heic,image/heif,application/pdf" />
+      </div>
+
+      <div class="preview-grid" id="previewGrid"></div>
+
+      <!-- Consent Checkbox -->
+      <div class="consent-container">
+        <input type="checkbox" id="consentCheckbox">
+        <label for="consentCheckbox">
+          By uploading, you confirm you have obtained consent from everyone in the images.
+          <a href="privacy-policy.html" target="_blank">Learn more</a>
+        </label>
+      </div>
+
+      <button class="upload-btn" id="uploadBtn" onclick="startUpload()" disabled>
+        <i class="fas fa-rocket"></i> Upload Files
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const BACKEND = 'https://events-in-backend.vercel.app';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
+      authDomain: "events-in-2ff62.firebaseapp.com",
+      projectId: "events-in-2ff62",
+      storageBucket: "events-in-2ff62.firebasestorage.app",
+      messagingSenderId: "716617335256",
+      appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    let currentUser = null;
+    let userData = null;
+    let selectedFiles = [];
+
+    // Allowed types
+    const ALLOWED_TYPES = [
+      'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
+      'image/gif', 'image/heic', 'image/heif', 'application/pdf'
+    ];
+
+    const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+
+    function isAllowed(file) {
+      return ALLOWED_TYPES.includes(file.type.toLowerCase()) && file.size <= MAX_FILE_SIZE;
+    }
+
+    // Consent checkbox handler
+    const consentCheckbox = document.getElementById('consentCheckbox');
+    const uploadBtn = document.getElementById('uploadBtn');
+
+    function toggleUploadButton() {
+      if (consentCheckbox && uploadBtn) {
+        uploadBtn.disabled = !consentCheckbox.checked;
+      }
+    }
+
+    if (consentCheckbox) {
+      consentCheckbox.addEventListener('change', toggleUploadButton);
+    }
+
+    auth.onAuthStateChanged(async user => {
+      if (user) {
+        currentUser = user;
+        document.getElementById('loginSection').style.display = 'none';
+        document.getElementById('uploadSection').style.display = 'block';
+        document.getElementById('userEmail').textContent = user.email;
+        await loadUserData();
+        // Reset consent checkbox on new login
+        if (consentCheckbox) consentCheckbox.checked = false;
+        toggleUploadButton();
+      } else {
+        currentUser = null;
+        document.getElementById('loginSection').style.display = 'block';
+        document.getElementById('uploadSection').style.display = 'none';
+      }
+    });
+
+    async function loadUserData() {
+      try {
+        const doc = await db.collection('users').doc(currentUser.uid).get();
+        if (doc.exists) {
+          userData = doc.data();
+          document.getElementById('eventNameDisplay').textContent = userData.event_name || 'My Event';
+          const uploadsSnap = await db.collection('uploads').where('userId', '==', currentUser.uid).get();
+          const used = uploadsSnap.size;
+          const limit = userData.photos_limit;
+          updateQuotaBar(used, limit);
+        }
+      } catch (e) {
+        console.error('Failed to load user data:', e);
+      }
+    }
+
+    function updateQuotaBar(used, limit) {
+      const text = limit === 'unlimited' ? `${used} / ∞` : `${used} / ${limit}`;
+      document.getElementById('quotaText').textContent = text;
+      const pct = limit === 'unlimited' ? 10 : Math.min((used / limit) * 100, 100);
+      const fill = document.getElementById('quotaFill');
+      fill.style.width = pct + '%';
+      fill.className = 'quota-fill' + (pct >= 90 ? ' danger' : pct >= 70 ? ' warning' : '');
+    }
+
+    async function doLogin() {
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+      errEl.style.display = 'none';
+      if (!email || !password) {
+        errEl.textContent = 'Please enter email and password';
+        errEl.style.display = 'block';
+        return;
+      }
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (e) {
+        errEl.textContent = e.message;
+        errEl.style.display = 'block';
+      }
+    }
+
+    function doLogout() {
+      auth.signOut();
+      selectedFiles = [];
+      document.getElementById('previewGrid').innerHTML = '';
+      if (uploadBtn) uploadBtn.style.display = 'none';
+    }
+
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      handleFiles([...e.dataTransfer.files]);
+    });
+    fileInput.addEventListener('change', () => handleFiles([...fileInput.files]));
+
+    function handleFiles(files) {
+      const rejected = [];
+      files.forEach(file => {
+        if (!isAllowed(file)) {
+          rejected.push(file.name);
+          return;
+        }
+        if (selectedFiles.find(f => f.name === file.name && f.size === file.size)) return;
+        selectedFiles.push(file);
+        addPreview(file, selectedFiles.length - 1);
+      });
+
+      if (rejected.length) {
+        const el = document.getElementById('rejectedMsg');
+        el.textContent = `Skipped (not allowed): ${rejected.join(', ')}. Only JPG, PNG, WebP, GIF, HEIC, PDF accepted.`;
+        el.style.display = 'block';
+        setTimeout(() => el.style.display = 'none', 6000);
+      }
+
+      // Show/hide upload button based on files and consent
+      const hasFiles = selectedFiles.length > 0;
+      if (uploadBtn) {
+        uploadBtn.style.display = hasFiles ? 'block' : 'none';
+        if (consentCheckbox) toggleUploadButton(); // re-evaluate disabled state
+      }
+    }
+
+    function addPreview(file, index) {
+      const grid = document.getElementById('previewGrid');
+      const item = document.createElement('div');
+      item.className = 'preview-item';
+      item.id = `preview-${index}`;
+
+      const isPDF = file.type === 'application/pdf';
+
+      if (isPDF) {
+        const pdfDiv = document.createElement('div');
+        pdfDiv.className = 'pdf-preview';
+        pdfDiv.innerHTML = `<i class="fas fa-file-pdf"></i><span>${file.name}</span>`;
+        item.appendChild(pdfDiv);
+      } else {
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(file);
+        item.appendChild(img);
+      }
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'remove-btn';
+      removeBtn.textContent = '×';
+      removeBtn.onclick = () => {
+        selectedFiles.splice(index, 1);
+        item.remove();
+        // After removal, update preview indices (optional, but not necessary for functionality)
+        if (selectedFiles.length === 0) {
+          if (uploadBtn) uploadBtn.style.display = 'none';
+        } else {
+          if (uploadBtn && uploadBtn.style.display === 'none') uploadBtn.style.display = 'block';
+          if (consentCheckbox) toggleUploadButton();
+        }
+      };
+
+      item.appendChild(removeBtn);
+      grid.appendChild(item);
+    }
+
+    function showStatus(msg, type) {
+      const el = document.getElementById('statusMsg');
+      el.textContent = msg;
+      el.className = `status-msg ${type}`;
+    }
+
+    async function startUpload() {
+      if (!currentUser || selectedFiles.length === 0) return;
+      if (!consentCheckbox.checked) {
+        showStatus('Please confirm you have consent from everyone in the images.', 'error');
+        return;
+      }
+
+      const btn = uploadBtn;
+      btn.disabled = true;
+      btn.textContent = 'Uploading...';
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const file = selectedFiles[i];
+        const previewItem = document.getElementById(`preview-${i}`);
+
+        const overlay = document.createElement('div');
+        overlay.className = 'progress-overlay';
+        overlay.innerHTML = `<span style="font-size:0.8rem">Uploading...</span>
+          <div class="progress-bar-outer"><div class="progress-bar-inner" id="bar-${i}" style="width:0%"></div></div>`;
+        previewItem.appendChild(overlay);
+
+        try {
+          const signRes = await fetch(`${BACKEND}/api/sign-upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUser.uid })
+          });
+
+          if (!signRes.ok) {
+            const err = await signRes.json();
+            throw new Error(err.error || 'Failed to get upload signature');
+          }
+
+          const { signature, timestamp, folder, cloud_name, api_key } = await signRes.json();
+
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('signature', signature);
+          formData.append('timestamp', timestamp);
+          formData.append('folder', folder);
+          formData.append('api_key', api_key);
+
+          const uploadRes = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloud_name}/auto/upload`);
+            xhr.upload.onprogress = (e) => {
+              if (e.lengthComputable) {
+                const pct = Math.round((e.loaded / e.total) * 100);
+                const bar = document.getElementById(`bar-${i}`);
+                if (bar) bar.style.width = pct + '%';
+              }
+            };
+            xhr.onload = () => {
+              if (xhr.status === 200) resolve(JSON.parse(xhr.responseText));
+              else reject(new Error('Upload failed'));
+            };
+            xhr.onerror = () => reject(new Error('Network error'));
+            xhr.send(formData);
+          });
+
+          await fetch(`${BACKEND}/api/save-upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: currentUser.uid,
+              url: uploadRes.secure_url,
+              publicId: uploadRes.public_id,
+              fileName: file.name,
+              fileSize: file.size,
+              fileType: file.type
+            })
+          });
+
+          overlay.innerHTML = '<i class="fas fa-check-circle" style="font-size:1.8rem;color:#10b981"></i>';
+          successCount++;
+
+        } catch (err) {
+          console.error(`Failed to upload ${file.name}:`, err);
+          overlay.innerHTML = `<i class="fas fa-times-circle" style="font-size:1.8rem;color:#dc2626"></i><span style="font-size:0.7rem;margin-top:4px">${err.message}</span>`;
+          failCount++;
+        }
+      }
+
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-rocket"></i> Upload More Files';
+      selectedFiles = [];
+
+      if (successCount > 0) {
+        showStatus(`${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully!`, 'success');
+        await loadUserData();
+      }
+      if (failCount > 0) {
+        showStatus(`${failCount} file${failCount > 1 ? 's' : ''} failed to upload.`, 'error');
+      }
+
+      // Clear preview grid after upload
+      document.getElementById('previewGrid').innerHTML = '';
+      if (uploadBtn) uploadBtn.style.display = 'none';
+      if (consentCheckbox) consentCheckbox.checked = false;
+      toggleUploadButton();
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('event')) {
+      document.getElementById('eventNameDisplay').textContent = decodeURIComponent(params.get('event'));
+    }
+  </script>
+</body>
+
+</html>

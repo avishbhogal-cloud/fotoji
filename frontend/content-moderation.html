@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Content Moderation & Takedown | Events-In</title>
+    <!-- Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-N1YZYPQZ9R');
+    </script>
+    <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+            <style>
+                :root {
+                    --red: #dc2626;
+                    --red-dark: #b91c1c;
+                    --navy: #1e3a8a;
+                    --navy-dark: #172554;
+                    --black: #0a0a0a;
+                    --white: #ffffff;
+                    --gray-light: #f9fafb;
+                    --gray: #6b7280;
+                    --gold: #f59e0b;
+                }
+            
+                * {
+                    margin: 0;
+                    padding: 0;
+                    box-sizing: border-box;
+                }
+            
+                body {
+                    font-family: 'Poppins', sans-serif;
+                    background: var(--white);
+                    color: var(--black);
+                    line-height: 1.6;
+                    overflow-x: hidden;
+                }
+            
+                .container {
+                    width: 90%;
+                    max-width: 1280px;
+                    margin: 0 auto;
+                }
+            
+                h1,
+                h2,
+                h3 {
+                    line-height: 1.2;
+                }
+            
+                h1 {
+                    font-family: 'Playfair Display', serif;
+                    font-size: 3rem;
+                    font-weight: 800;
+                }
+            
+                h2 {
+                    font-size: 2rem;
+                    font-weight: 700;
+                    text-align: center;
+                    margin-bottom: 1rem;
+                    color: var(--navy);
+                }
+            
+                /* ===== NAVBAR ===== */
+                nav {
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    width: 100%;
+                    background: rgba(255, 255, 255, 0.95);
+                    backdrop-filter: blur(12px);
+                    box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+                    z-index: 1000;
+                    padding: 1rem 0;
+                }
+            
+                .nav-container {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                }
+            
+                .logo img {
+                    height: 40px;
+                    width: auto;
+                }
+            
+                .nav-links {
+                    display: flex;
+                    gap: 1.5rem;
+                    align-items: center;
+                    flex-wrap: nowrap;
+                    white-space: nowrap;
+                }
+            
+                .nav-links a {
+                    font-weight: 500;
+                    color: var(--black);
+                    transition: color 0.3s;
+                    text-decoration: none;
+                    font-size: 0.95rem;
+                }
+            
+                .nav-links a:hover,
+                .nav-links a.active {
+                    color: var(--red);
+                }
+            
+                .auth-buttons {
+                    display: flex;
+                    gap: 1rem;
+                    align-items: center;
+                }
+            
+                .auth-buttons a {
+                    padding: 0.6rem 1.4rem;
+                    border-radius: 8px;
+                    font-weight: 600;
+                    transition: all 0.3s;
+                    text-decoration: none;
+                    font-size: 0.95rem;
+                }
+            
+                .login {
+                    color: var(--black);
+                }
+            
+                .login:hover {
+                    color: var(--red);
+                }
+            
+                .signup {
+                    background: var(--red);
+                    color: var(--white) !important;
+                }
+            
+                .signup:hover {
+                    background: var(--red-dark);
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 15px rgba(220, 38, 38, 0.3);
+                }
+            
+                .mobile-menu {
+                    display: none;
+                    font-size: 1.8rem;
+                    cursor: pointer;
+                }
+            
+                /* ===== PAGE HERO ===== */
+                .page-hero {
+                    padding: 100px 0 50px;
+                    background: linear-gradient(135deg, var(--navy-dark) 0%, var(--navy) 100%);
+                    text-align: center;
+                    color: white;
+                }
+            
+                .page-hero h1 {
+                    font-family: 'Playfair Display', serif;
+                    font-size: 2.6rem;
+                    font-weight: 800;
+                    margin-bottom: 0.8rem;
+                    color: white;
+                }
+            
+                .page-hero p {
+                    font-size: 1.05rem;
+                    color: #cbd5e1;
+                    max-width: 520px;
+                    margin: 0 auto;
+                }
+            
+                /* ===== LEGAL CONTENT STYLES ===== */
+                .legal-content {
+                    padding: 60px 0;
+                    background: var(--white);
+                }
+            
+                .legal-content .container {
+                    max-width: 900px;
+                    background: white;
+                    border-radius: 24px;
+                    padding: 2rem;
+                    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
+                }
+            
+                .legal-content h1 {
+                    color: var(--red);
+                    border-bottom: 3px solid var(--red);
+                    display: inline-block;
+                    padding-bottom: 0.5rem;
+                    margin-bottom: 1.5rem;
+                }
+            
+                .legal-content h2 {
+                    font-size: 1.8rem;
+                    text-align: left;
+                    margin: 2rem 0 1rem;
+                    color: var(--navy);
+                }
+            
+                .legal-content p {
+                    margin-bottom: 1rem;
+                    color: #4b5563;
+                }
+            
+                .legal-content ul,
+                .legal-content ol {
+                    margin: 1rem 0 1rem 2rem;
+                    color: #4b5563;
+                }
+            
+                .legal-content li {
+                    margin-bottom: 0.5rem;
+                }
+            
+                /* ===== FOOTER ===== */
+                footer {
+                    background: var(--navy-dark);
+                    color: white;
+                    padding: 60px 0 30px;
+                }
+            
+                .footer-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+                    gap: 2rem;
+                    margin-bottom: 2rem;
+                }
+            
+                .footer-links h4 {
+                    margin-bottom: 1.2rem;
+                    color: #fca5a5;
+                    font-size: 1rem;
+                    text-transform: uppercase;
+                    letter-spacing: 0.05em;
+                }
+            
+                .footer-links a {
+                    color: #94a3b8;
+                    display: block;
+                    margin-bottom: 0.7rem;
+                    transition: color 0.3s;
+                    text-decoration: none;
+                    font-size: 0.9rem;
+                }
+            
+                .footer-links a:hover {
+                    color: white;
+                }
+            
+                .footer-bottom {
+                    border-top: 1px solid rgba(255, 255, 255, 0.1);
+                    padding-top: 1.5rem;
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: 1rem;
+                }
+            
+                .copyright {
+                    color: #64748b;
+                    font-size: 0.85rem;
+                }
+            
+                /* ===== RESPONSIVE ===== */
+                @media (max-width: 768px) {
+                    .nav-links {
+                        display: none;
+                        flex-direction: column;
+                        position: absolute;
+                        top: 100%;
+                        left: 0;
+                        width: 100%;
+                        background: white;
+                        padding: 1.5rem;
+                        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+                    }
+            
+                    .nav-links.active {
+                        display: flex;
+                    }
+            
+                    .auth-buttons {
+                        flex-direction: column;
+                        gap: 0.8rem;
+                        margin-top: 1rem;
+                    }
+            
+                    .mobile-menu {
+                        display: block;
+                    }
+            
+                    .page-hero h1 {
+                        font-size: 2rem;
+                    }
+            
+                    .legal-content .container {
+                        padding: 1.5rem;
+                        margin: 0 1rem;
+                    }
+            
+                    .legal-content h2 {
+                        font-size: 1.5rem;
+                    }
+            
+                    .footer-grid {
+                        grid-template-columns: 1fr 1fr;
+                    }
+            
+                    .footer-bottom {
+                        flex-direction: column;
+                        text-align: center;
+                    }
+                }
+            
+                @media (max-width: 480px) {
+                    h1 {
+                        font-size: 1.8rem;
+                    }
+            
+                    .container {
+                        width: 95%;
+                    }
+            
+                    .footer-grid {
+                        grid-template-columns: 1fr;
+                        text-align: center;
+                    }
+                }
+                @media (max-width: 768px) {
+  .footer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    align-items: start;      /* prevents uneven height issues */
+  }
+
+  .footer-grid > div:first-child {
+    margin-bottom: 0;        /* remove extra bottom margin that may cause misalignment */
+  }
+
+  .footer-links {
+    text-align: left;        /* keep left alignment on mobile */
+  }
+
+  .footer-links h4 {
+    font-size: 0.9rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .footer-links a {
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .footer-bottom {
+    flex-direction: column;
+    text-align: center;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
+}
+            </style>
+</head>
+
+<body>
+
+    <nav>
+        <div class="container nav-container">
+            <div class="logo">
+                <a href="index.html"><img src="images/logo.png" alt="Events In Logo"></a>
+            </div>
+            <div class="nav-links" id="navLinks">
+                <a href="index.html#features">Features</a>
+                <a href="index.html#how">How It Works</a>
+                <a href="index.html#occasions">Occasions</a>
+                <a href="pricing.html">Pricing</a>
+                <a href="contact-us.html">Contact</a>
+                <div class="auth-buttons">
+                    <a href="dashboard.html" class="login">Log In</a>
+                    <a href="pricing.html?plan=free" class="signup">Get Started</a>
+                </div>
+            </div>
+            <div class="mobile-menu" id="mobileMenu">☰</div>
+        </div>
+    </nav>
+
+    <div class="page-hero">
+        <div class="container">
+            <h1>Content Moderation & Takedown Policy</h1>
+            <p>How we handle reported content</p>
+        </div>
+    </div>
+
+    <section class="legal-content">
+        <div class="container">
+            <h2>1. Purpose</h2>
+            <p>This policy outlines how Events In handles content complaints and takedown requests.</p>
+
+            <h2>2. Prohibited Content</h2>
+            <p>Illegal, offensive, abusive, defamatory, or infringing content is not permitted.</p>
+
+            <h2>3. Reporting Process</h2>
+            <p>Users may report content via the contact page, providing sufficient detail.</p>
+
+            <h2>4. Investigation</h2>
+            <p>We will review reported content and may remove it at our discretion.</p>
+
+            <h2>5. Repeat Violations</h2>
+            <p>Accounts may be suspended or terminated for repeated violations.</p>
+
+            <h2>6. Legal Compliance</h2>
+            <p>We comply with applicable South African laws regarding unlawful content.</p>
+        </div>
+    </section>
+
+    <footer>
+        <div class="container">
+            <div class="footer-grid">
+                <!-- Logo + description + social icons -->
+                <div>
+                    <div class="logo" style="margin-bottom:1rem;">
+                        <img src="images/logo.png" alt="Events In" style="height:35px; filter:brightness(0) invert(1);">
+                    </div>
+                    <p style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
+                        Collect every moment from your event guests — simple, secure, no apps needed.
+                    </p>
+                    <div style="margin-top:1rem; display:flex; gap:1rem;">
+                        <a href="https://www.instagram.com/events_in_za/" target="_blank"
+                            style="color:#64748b; font-size:1.2rem;">
+                            <i class="fab fa-instagram"></i>
+                        </a>
+                        <a href="https://www.facebook.com/eventsinza" target="_blank"
+                            style="color:#64748b; font-size:1.2rem;">
+                            <i class="fab fa-facebook"></i>
+                        </a>
+                    </div>
+                </div>
+    
+                <!-- Product (now includes Contact) -->
+                <div class="footer-links">
+                    <h4>Product</h4>
+                    <a href="index.html#features">Features</a>
+                    <a href="index.html#how">How It Works</a>
+                    <a href="index.html#occasions">Occasions</a>
+                    <a href="pricing.html">Pricing</a>
+                    <a href="contact-us.html">Contact</a>
+                </div>
+    
+                <!-- Legal -->
+                <div class="footer-links">
+                    <h4>Legal</h4>
+                    <a href="privacy-policy.html">Privacy Policy</a>
+                    <a href="terms-and-conditions.html">Terms of Service</a>
+                    <a href="refunds-cancellations.html">Refund Policy</a>
+                    <a href="disclaimer.html">Disclaimer</a>
+                    <a href="content-moderation.html">Content Moderation</a>
+                    <a href="acceptable-use.html">Acceptable Use</a>
+                </div>
+            </div>
+    
+            <div class="footer-bottom">
+                <div class="copyright">© 2026 Events-In. All rights reserved.</div>
+                <div class="copyright">Made by 6th Tally</div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const mobileMenu = document.getElementById('mobileMenu');
+        const navLinks = document.getElementById('navLinks');
+        if (mobileMenu && navLinks) {
+            mobileMenu.addEventListener('click', () => {
+                navLinks.classList.toggle('active');
+                mobileMenu.textContent = navLinks.classList.contains('active') ? '✕' : '☰';
+            });
+        }
+    </script>
+</body>
+
+</html>

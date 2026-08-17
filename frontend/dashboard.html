@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Dashboard - Events In</title>
+  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-N1YZYPQZ9R');
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --red: #dc2626;
+      --navy: #1e3a8a;
+      --green: #10b981;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: #f8fafc;
+      color: #111;
+    }
+
+    /* Navbar */
+    nav {
+      background: var(--navy);
+      color: white;
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .nav-brand {
+      font-size: 1.3rem;
+      font-weight: 800;
+    }
+
+    .nav-brand span {
+      color: var(--red);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .nav-email {
+      font-size: 0.85rem;
+      opacity: 0.8;
+    }
+
+    .nav-btn {
+      background: rgba(255, 255, 255, 0.15);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 8px;
+      padding: 6px 14px;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.85rem;
+      transition: all 0.2s;
+    }
+
+    .nav-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .nav-btn.danger {
+      background: var(--red);
+      border-color: var(--red);
+    }
+
+    /* Layout */
+    .page {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    /* Login overlay */
+    #loginOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(30, 58, 138, 0.97);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .login-box {
+      background: white;
+      border-radius: 24px;
+      padding: 2.5rem;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.3);
+    }
+
+    .login-box h2 {
+      color: var(--navy);
+      margin-bottom: 0.4rem;
+      text-align: center;
+    }
+
+    .login-box p {
+      color: #6b7280;
+      font-size: 0.9rem;
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .input-group {
+      margin-bottom: 1rem;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 4px;
+    }
+
+    .input-group input {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 2px solid #e5e7eb;
+      border-radius: 10px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.9rem;
+    }
+
+    .input-group input:focus {
+      outline: none;
+      border-color: var(--red);
+    }
+
+    .login-submit {
+      width: 100%;
+      padding: 0.9rem;
+      background: var(--navy);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .login-submit:hover {
+      background: #1e40af;
+    }
+
+    .login-error {
+      color: var(--red);
+      font-size: 0.85rem;
+      text-align: center;
+      margin-bottom: 0.5rem;
+    }
+
+    /* Stats row */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .stat-card {
+      background: white;
+      border-radius: 16px;
+      padding: 1.2rem 1.5rem;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .stat-icon {
+      font-size: 1.3rem;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .stat-icon.blue {
+      background: #dbeafe;
+      color: #1e3a8a;
+    }
+
+    .stat-icon.red {
+      background: #fee2e2;
+      color: #dc2626;
+    }
+
+    .stat-icon.green {
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .stat-icon.gold {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: #6b7280;
+      margin-bottom: 2px;
+    }
+
+    .stat-value {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: var(--navy);
+    }
+
+    /* Section header */
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1.2rem;
+    }
+
+    .section-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    /* QR box */
+    .qr-box {
+      background: white;
+      border-radius: 16px;
+      padding: 1.5rem;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+      margin-bottom: 2rem;
+      display: flex;
+      gap: 1.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    #qrCanvas {
+      border-radius: 12px;
+      border: 3px solid #e5e7eb;
+    }
+
+    .qr-info {
+      flex: 1;
+      min-width: 200px;
+    }
+
+    .qr-info h3 {
+      color: var(--navy);
+      margin-bottom: 0.4rem;
+    }
+
+    .qr-info p {
+      color: #6b7280;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+
+    .qr-link {
+      background: #f3f4f6;
+      border-radius: 8px;
+      padding: 0.5rem 0.8rem;
+      font-size: 0.8rem;
+      color: var(--navy);
+      font-weight: 600;
+      word-break: break-all;
+      margin-bottom: 1rem;
+      display: block;
+    }
+
+    .qr-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .qr-btn {
+      padding: 0.6rem 1.2rem;
+      border-radius: 10px;
+      border: none;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .qr-btn.primary {
+      background: var(--red);
+      color: white;
+    }
+
+    .qr-btn.secondary {
+      background: #e5e7eb;
+      color: #374151;
+    }
+
+    .qr-btn:hover {
+      opacity: 0.85;
+    }
+
+    /* Event name editor */
+    .event-editor {
+      background: white;
+      border-radius: 16px;
+      padding: 1.5rem;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+      margin-bottom: 2rem;
+    }
+
+    .event-editor h3 {
+      color: var(--navy);
+      margin-bottom: 1rem;
+    }
+
+    .event-editor-row {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .event-editor input {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      border: 2px solid #e5e7eb;
+      border-radius: 10px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.95rem;
+    }
+
+    .event-editor input:focus {
+      outline: none;
+      border-color: var(--red);
+    }
+
+    .save-event-btn {
+      padding: 0.75rem 1.5rem;
+      background: var(--navy);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-family: 'Poppins', sans-serif;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .save-event-btn:hover {
+      background: #1e40af;
+    }
+
+    /* Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    .gallery-item {
+      border-radius: 14px;
+      overflow: hidden;
+      position: relative;
+      aspect-ratio: 1;
+      background: #e5e7eb;
+      cursor: pointer;
+      transition: transform 0.2s;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    .gallery-item:hover {
+      transform: scale(1.03);
+    }
+
+    .gallery-item img,
+    .gallery-item video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .gallery-item .item-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0);
+      display: flex;
+      align-items: flex-end;
+      padding: 0.5rem;
+      transition: background 0.2s;
+    }
+
+    .gallery-item:hover .item-overlay {
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .item-delete {
+      background: var(--red);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      font-family: 'Poppins', sans-serif;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .gallery-item:hover .item-delete {
+      opacity: 1;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 4rem 2rem;
+      color: #9ca3af;
+    }
+
+    .empty-state .empty-icon {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+    }
+
+    .empty-state h3 {
+      color: #6b7280;
+      margin-bottom: 0.5rem;
+    }
+
+    /* Lightbox */
+    #lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+    }
+
+    #lightbox.active {
+      display: flex;
+    }
+
+    #lightbox img,
+    #lightbox video {
+      max-width: 90vw;
+      max-height: 90vh;
+      border-radius: 12px;
+    }
+
+    .lightbox-close {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      color: white;
+      font-size: 2rem;
+      cursor: pointer;
+      background: none;
+      border: none;
+    }
+
+    /* Plan badge */
+    .plan-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .plan-free {
+      background: #f3f4f6;
+      color: #6b7280;
+    }
+
+    .plan-personal {
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    .plan-event {
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .plan-pro {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    /* Upgrade banner */
+    .upgrade-banner {
+      background: linear-gradient(135deg, var(--red), #b91c1c);
+      color: white;
+      border-radius: 16px;
+      padding: 1.2rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .upgrade-banner p {
+      font-size: 0.95rem;
+    }
+
+    .upgrade-banner a {
+      background: white;
+      color: var(--red);
+      padding: 0.6rem 1.5rem;
+      border-radius: 10px;
+      font-weight: 700;
+      text-decoration: none;
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+
+    .nav-logo img {
+      height: 20px;
+      width: auto;
+    }
+
+    @media (max-width: 600px) {
+      nav {
+        padding: 0 1rem;
+      }
+
+      .nav-email {
+        display: none;
+      }
+
+      .nav-upload-btn {
+        display: none;
+      }
+
+      .nav-btn {
+        padding: 5px 10px;
+        font-size: 0.78rem;
+      }
+
+      .page {
+        padding: 1rem;
+      }
+
+      .gallery-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .stats-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+      }
+
+      .stat-card {
+        padding: 0.9rem 1rem;
+      }
+
+      .stat-value {
+        font-size: 1.1rem;
+      }
+
+      .qr-box {
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .qr-info {
+        min-width: unset;
+        width: 100%;
+      }
+
+      .qr-link {
+        word-break: break-all;
+        font-size: 0.72rem;
+      }
+
+      .qr-actions {
+        flex-wrap: wrap;
+      }
+
+      .event-editor-row {
+        flex-direction: column;
+      }
+
+      .event-editor-row input {
+        width: 100%;
+      }
+
+      .save-event-btn {
+        width: 100%;
+      }
+
+      .section-header {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .login-box {
+        padding: 2rem 1.5rem;
+        margin: 1rem;
+      }
+
+      .upgrade-banner {
+        flex-direction: column;
+        text-align: center;
+      }
+    }
+
+    #expiryWarning {
+  transition: all 0.3s ease;
+}
+
+@media (max-width: 600px) {
+  #expiryWarning {
+    flex-direction: column;
+    text-align: center;
+  }
+  
+  #expiryWarning a {
+    width: 100%;
+    text-align: center;
+  }
+}
+  </style>
+</head>
+
+<body>
+
+  <!-- Login Overlay -->
+  <div id="loginOverlay">
+    <div class="login-box">
+      <div style="text-align:center;margin-bottom:1.2rem"><img src="images/logo.png" alt="Events In"
+          style="height:44px"></div>
+      <h2>Welcome Back</h2>
+      <p>Sign in to your dashboard</p>
+      <div class="input-group">
+        <label>Email</label>
+        <input type="email" id="loginEmail" placeholder="you@example.com" />
+      </div>
+      <div class="input-group">
+        <label>Password</label>
+        <input type="password" id="loginPassword" placeholder="Your password" />
+      </div>
+      <p id="loginError" class="login-error" style="display:none"></p>
+      <button class="login-submit" onclick="doLogin()">Sign In</button>
+    </div>
+  </div>
+
+  <!-- Navbar -->
+  <nav>
+    <div class="nav-logo">
+      <a href="index.html"><img src="images/logo.png" alt="Events In" style="height:36px;"></a>
+    </div>
+    <div class="nav-right">
+      <span class="nav-email" id="navEmail"></span>
+      <button class="nav-btn nav-upload-btn" onclick="window.location.href='upload.html'">+ Upload</button>
+      <button class="nav-btn danger" onclick="doLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- Main content -->
+  <div class="page" id="mainPage" style="display:none">
+
+    <!-- Upgrade banner (shown if on free plan and near limit) -->
+    <div class="upgrade-banner" id="upgradeBanner" style="display:none">
+      <p><i class="fas fa-rocket"></i> You're on the <strong>Free plan</strong> — upgrade to share more memories!</p>
+      <a href="pricing.html">Upgrade Now</a>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-icon blue"><i class="fas fa-camera"></i></div>
+        <div>
+          <div class="stat-label">Photos Uploaded</div>
+          <div class="stat-value" id="statUploads">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon gold"><i class="fas fa-tag"></i></div>
+        <div>
+          <div class="stat-label">Plan</div>
+          <div class="stat-value" id="statPlan">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green"><i class="fas fa-layer-group"></i></div>
+        <div>
+          <div class="stat-label">Remaining Uploads</div>
+          <div class="stat-value" id="statRemaining">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon red"><i class="fas fa-calendar-alt"></i></div>
+        <div>
+          <div class="stat-label">Plan Expires</div>
+          <div class="stat-value" id="statExpires">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Expiry Warning Banner -->
+    <div id="expiryWarning"
+      style="display:none; background:#fef3c7; border-left:4px solid #f59e0b; padding:1rem 1.2rem; margin-bottom:1.5rem; border-radius:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.8rem;">
+      <div style="display:flex; align-items:center; gap:0.75rem;">
+        <i class="fas fa-hourglass-half" style="color:#d97706; font-size:1.2rem;"></i>
+        <span style="color:#92400e; font-weight:500;">
+          <strong>Your gallery expires in <span id="daysLeft">0</span> days!</strong>
+          After this date, your photos will be archived and you won't be able to access them.
+        </span>
+      </div>
+      <a href="pricing.html"
+        style="background:#f59e0b; color:white; padding:0.5rem 1.2rem; border-radius:8px; text-decoration:none; font-weight:600; font-size:0.85rem; white-space:nowrap;">
+        Extend Gallery <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <!-- Event name editor -->
+    <div class="event-editor">
+      <h3><i class="fas fa-pen" style="color:var(--red);margin-right:0.5rem"></i>Your Event Name</h3>
+      <div class="event-editor-row">
+        <input type="text" id="eventNameInput" placeholder="e.g. Thabo's 30th Birthday" />
+        <button class="save-event-btn" onclick="saveEventName()">Save</button>
+      </div>
+      <p id="eventSaveMsg" style="font-size:0.85rem;color:var(--green);margin-top:0.5rem;display:none"><i
+          class="fas fa-check-circle"></i> Saved!</p>
+    </div>
+
+    <!-- QR Code -->
+    <div class="qr-box">
+      <div id="qrCanvas" style="width:140px;height:140px;border-radius:12px;border:3px solid #e5e7eb;overflow:hidden;">
+      </div>
+      <div class="qr-info">
+        <h3><i class="fas fa-qrcode" style="color:var(--navy);margin-right:0.5rem"></i>Guest Upload QR Code</h3>
+        <p>Share this with your guests — they scan and upload directly!</p>
+        <span class="qr-link" id="uploadLink"></span>
+        <div class="qr-actions">
+          <button class="qr-btn primary" onclick="downloadQR()"><i class="fas fa-download"></i> Download QR</button>
+          <button class="qr-btn secondary" onclick="copyLink()"><i class="fas fa-copy"></i> Copy Link</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gallery -->
+    <div class="section-header">
+      <div class="section-title"><i class="fas fa-images" style="color:var(--red);margin-right:0.5rem"></i>Your Gallery
+      </div>
+      <button class="nav-btn" onclick="window.location.href='upload.html'"
+        style="background:var(--red);border-color:var(--red);color:white;">+ Add Photos</button>
+    </div>
+
+    <div class="gallery-grid" id="galleryGrid">
+      <div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-icon"><i class="fas fa-camera" style="font-size:3rem;color:#d1d5db"></i></div>
+        <h3>No photos yet</h3>
+        <p>Share your QR code with guests to start collecting memories!</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" onclick="closeLightbox()">
+    <button class="lightbox-close" onclick="closeLightbox()"><i class="fas fa-times"></i></button>
+    <img id="lightboxImg" src="" alt="" style="display:none" />
+    <video id="lightboxVideo" controls style="display:none"></video>
+  </div>
+
+  <!-- QR library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    const BACKEND = 'https://events-in-backend.vercel.app';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
+      authDomain: "events-in-2ff62.firebaseapp.com",
+      projectId: "events-in-2ff62",
+      storageBucket: "events-in-2ff62.firebasestorage.app",
+      messagingSenderId: "716617335256",
+      appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    let currentUser = null;
+    let userData = null;
+    let uploads = [];
+
+    auth.onAuthStateChanged(async user => {
+      if (user) {
+        currentUser = user;
+        document.getElementById('loginOverlay').style.display = 'none';
+        document.getElementById('mainPage').style.display = 'block';
+        document.getElementById('navEmail').textContent = user.email;
+        await loadDashboard();
+      } else {
+        document.getElementById('loginOverlay').style.display = 'flex';
+        document.getElementById('mainPage').style.display = 'none';
+      }
+    });
+
+    async function doLogin() {
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+      errEl.style.display = 'none';
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (e) {
+        errEl.textContent = e.message;
+        errEl.style.display = 'block';
+      }
+    }
+
+    function doLogout() {
+      auth.signOut();
+    }
+
+    async function loadDashboard() {
+      try {
+        // Load user data
+        const userDoc = await db.collection('users').doc(currentUser.uid).get();
+        if (!userDoc.exists) return;
+        userData = userDoc.data();
+
+        document.getElementById('eventNameInput').value = userData.event_name || '';
+
+        // Load uploads
+        const uploadsSnap = await db.collection('uploads')
+          .where('userId', '==', currentUser.uid)
+          .get();
+
+        uploads = uploadsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+        updateStats();
+        renderGallery();
+        generateQR();
+
+        // Show upgrade banner if free plan and > 3 uploads
+        if (userData.plan === 'free' && uploads.length >= 3) {
+          document.getElementById('upgradeBanner').style.display = 'flex';
+        }
+
+      } catch (e) {
+        console.error('Dashboard load error:', e);
+      }
+    }
+
+    function updateStats() {
+        const limit = userData.photos_limit;
+        const used = uploads.length;
+        const remaining = limit === 'unlimited' ? '∞' : Math.max(0, limit - used);
+
+        document.getElementById('statUploads').textContent = used;
+        document.getElementById('statPlan').innerHTML =
+          `<span class="plan-badge plan-${userData.plan}">${userData.plan}</span>`;
+        document.getElementById('statRemaining').textContent = remaining;
+
+        // Expiry and warning banner
+        if (userData.expiresAt) {
+          const exp = userData.expiresAt.toDate();
+          const today = new Date();
+          const daysLeft = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+
+          document.getElementById('statExpires').textContent = exp.toLocaleDateString('en-ZA');
+
+          const warningBanner = document.getElementById('expiryWarning');
+
+          if (daysLeft <= 7 && daysLeft > 0) {
+            // Show warning for expiring soon
+            document.getElementById('daysLeft').textContent = daysLeft;
+            warningBanner.style.display = 'flex';
+            warningBanner.style.background = '#fef3c7';
+            warningBanner.style.borderLeftColor = '#f59e0b';
+            const msgSpan = warningBanner.querySelector('span');
+            msgSpan.innerHTML = `<strong>⚠️ Your gallery expires in ${daysLeft} days!</strong> After this date, your photos will be archived and you won't be able to access them.`;
+          } else if (daysLeft <= 0) {
+            // Show expired message
+            warningBanner.style.display = 'flex';
+            warningBanner.style.background = '#fee2e2';
+            warningBanner.style.borderLeftColor = '#dc2626';
+            const msgSpan = warningBanner.querySelector('span');
+            msgSpan.innerHTML = `<strong>⚠️ Your gallery has expired!</strong> Your photos have been archived. Contact support for assistance.`;
+          } else {
+            warningBanner.style.display = 'none';
+          }
+        } else {
+          document.getElementById('statExpires').textContent = userData.plan === 'free' ? 'No expiry' : '—';
+          document.getElementById('expiryWarning').style.display = 'none';
+        }
+      }
+
+    function renderGallery() {
+      const grid = document.getElementById('galleryGrid');
+      if (uploads.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-icon"><i class="fas fa-camera" style="font-size:3rem;color:#d1d5db"></i></div>
+        <h3>No photos yet</h3>
+        <p>Share your QR code with guests to start collecting memories!</p>
+      </div>`;
+        return;
+      }
+
+      grid.innerHTML = uploads.map((upload, i) => {
+        const isVideo = upload.type && upload.type.startsWith('video');
+        const media = isVideo
+          ? `<video src="${upload.url}" muted loop></video>`
+          : `<img src="${upload.url}" alt="${upload.name || 'photo'}" loading="lazy" />`;
+
+        return `<div class="gallery-item" onclick="openLightbox(${i})">
+        ${media}
+        <div class="item-overlay">
+          <button class="item-delete" onclick="event.stopPropagation(); deleteUpload('${upload.id}', '${upload.publicId}')">
+            <i class="fas fa-trash-alt"></i> Delete
+          </button>
+        </div>
+      </div>`;
+      }).join('');
+    }
+
+    function generateQR() {
+      const uploadUrl = `${window.location.origin}/upload.html?uid=${currentUser.uid}&event=${encodeURIComponent(userData.event_name || 'My Event')}`;
+      document.getElementById('uploadLink').textContent = uploadUrl;
+
+      const container = document.getElementById('qrCanvas');
+      container.innerHTML = '';
+      new QRCode(container, {
+        text: uploadUrl,
+        width: 140,
+        height: 140,
+        colorDark: '#1e3a8a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+
+    function downloadQR() {
+      const img = document.querySelector('#qrCanvas img');
+      if (img) {
+        const link = document.createElement('a');
+        link.download = 'events-in-qr.png';
+        link.href = img.src;
+        link.click();
+      }
+    }
+
+    function copyLink() {
+      const link = document.getElementById('uploadLink').textContent;
+      navigator.clipboard.writeText(link);
+      alert('Link copied!');
+    }
+
+    async function saveEventName() {
+      const name = document.getElementById('eventNameInput').value.trim();
+      if (!name) return;
+      try {
+        await db.collection('users').doc(currentUser.uid).update({ event_name: name });
+        document.getElementById('eventSaveMsg').style.display = 'block';
+        setTimeout(() => document.getElementById('eventSaveMsg').style.display = 'none', 3000);
+        userData.event_name = name;
+        generateQR();
+      } catch (e) {
+        alert('Failed to save: ' + e.message);
+      }
+    }
+
+    async function deleteUpload(uploadId, publicId) {
+      if (!confirm('Delete this photo permanently?')) return;
+      try {
+        await fetch(`${BACKEND}/api/delete-upload`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.uid, uploadId, publicId })
+        });
+        uploads = uploads.filter(u => u.id !== uploadId);
+        renderGallery();
+        updateStats();
+      } catch (e) {
+        alert('Delete failed: ' + e.message);
+      }
+    }
+
+    function openLightbox(index) {
+      const upload = uploads[index];
+      const lightbox = document.getElementById('lightbox');
+      const img = document.getElementById('lightboxImg');
+      const video = document.getElementById('lightboxVideo');
+      const isVideo = upload.type && upload.type.startsWith('video');
+
+      if (isVideo) {
+        img.style.display = 'none';
+        video.style.display = 'block';
+        video.src = upload.url;
+      } else {
+        video.style.display = 'none';
+        img.style.display = 'block';
+        img.src = upload.url;
+      }
+      lightbox.classList.add('active');
+    }
+
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('active');
+      document.getElementById('lightboxVideo').pause();
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+  </script>
+</body>
+
+</html>

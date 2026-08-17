@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Terms and Conditions | Events-In</title>
+    <!-- Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-N1YZYPQZ9R');
+    </script>
+    <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+    <style>
+        /* ========== Same root variables and base styles as index.html ========== */
+        :root {
+            --red: #dc2626;
+            --red-dark: #b91c1c;
+            --navy: #1e3a8a;
+            --navy-dark: #172554;
+            --black: #0a0a0a;
+            --white: #ffffff;
+            --gray-light: #f9fafb;
+            --gray: #6b7280;
+            --gold: #f59e0b;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: var(--white);
+            color: var(--black);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+
+        h1,
+        h2,
+        h3 {
+            line-height: 1.2;
+        }
+
+        h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 3rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+        }
+
+        h2 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin: 2rem 0 1rem;
+            color: var(--navy);
+        }
+
+        h3 {
+            font-size: 1.4rem;
+            font-weight: 600;
+            margin: 1.5rem 0 0.8rem;
+            color: var(--navy);
+        }
+
+        p {
+            font-size: 1rem;
+            color: #4b5563;
+            margin-bottom: 1rem;
+        }
+
+        /* ========== Navbar (same as index) ========== */
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+            z-index: 1000;
+            padding: 1rem 0;
+        }
+
+        .nav-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo img {
+            height: 40px;
+            width: auto;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+        }
+
+        .nav-links a {
+            font-weight: 500;
+            color: var(--black);
+            transition: color 0.3s;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+
+        .nav-links a:hover {
+            color: var(--red);
+        }
+
+        .mobile-menu {
+            display: none;
+            font-size: 1.8rem;
+            cursor: pointer;
+        }
+
+        /* ========== Main content area ========== */
+        .terms-content {
+            padding: 120px 0 80px;
+            background: var(--white);
+        }
+
+        .terms-content .container {
+            max-width: 900px;
+            background: var(--white);
+            border-radius: 24px;
+            padding: 2rem;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
+        }
+
+        .terms-content h1 {
+            color: var(--red);
+            border-bottom: 3px solid var(--red);
+            display: inline-block;
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .terms-content .last-updated {
+            color: var(--gray);
+            font-size: 0.9rem;
+            margin-bottom: 2rem;
+            font-style: italic;
+        }
+
+        .terms-content ul,
+        .terms-content ol {
+            margin: 1rem 0 1rem 2rem;
+            color: #4b5563;
+        }
+
+        .terms-content li {
+            margin-bottom: 0.5rem;
+        }
+
+        /* ========== Footer (same as index) ========== */
+        footer {
+            background: var(--navy-dark);
+            color: white;
+            padding: 80px 0 40px;
+        }
+
+        .footer-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 3rem;
+            margin-bottom: 4rem;
+        }
+
+        .footer-links h4 {
+            margin-bottom: 1.4rem;
+            color: #fca5a5;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .footer-links a {
+            color: #94a3b8;
+            display: block;
+            margin-bottom: 0.8rem;
+            transition: color 0.3s;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+
+        .footer-links a:hover {
+            color: white;
+        }
+
+        .footer-bottom {
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .copyright {
+            color: #64748b;
+            font-size: 0.9rem;
+        }
+
+        /* ========== Responsive ========== */
+        @media (max-width: 768px) {
+            .nav-links {
+                display: none;
+                flex-direction: column;
+                position: absolute;
+                top: 100%;
+                left: 0;
+                width: 100%;
+                background: white;
+                padding: 2rem;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            }
+
+            .nav-links.active {
+                display: flex;
+            }
+
+            .mobile-menu {
+                display: block;
+            }
+
+            .terms-content .container {
+                padding: 1.5rem;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            h2 {
+                font-size: 1.6rem;
+            }
+
+            h3 {
+                font-size: 1.2rem;
+            }
+
+            .footer-bottom {
+                flex-direction: column;
+                text-align: center;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                width: 95%;
+            }
+
+            .terms-content {
+                padding: 100px 0 60px;
+            }
+
+            .terms-content .container {
+                padding: 1rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+  .footer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    align-items: start;      /* prevents uneven height issues */
+  }
+
+  .footer-grid > div:first-child {
+    margin-bottom: 0;        /* remove extra bottom margin that may cause misalignment */
+  }
+
+  .footer-links {
+    text-align: left;        /* keep left alignment on mobile */
+  }
+
+  .footer-links h4 {
+    font-size: 0.9rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .footer-links a {
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .footer-bottom {
+    flex-direction: column;
+    text-align: center;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
+}
+    </style>
+</head>
+
+<body>
+
+    <!-- Navbar (identical to index) -->
+    <nav>
+        <div class="container nav-container">
+            <div class="logo">
+                <a href="index.html"><img src="images/logo.png" alt="Events In Logo"></a>
+            </div>
+            <div class="nav-links" id="navLinks">
+                <a href="index.html#features">Features</a>
+                <a href="index.html#how">How It Works</a>
+                <a href="index.html#occasions">Occasions</a>
+                <a href="pricing.html">Pricing</a>
+                <a href="index.html#auth-section" class="signup"
+                    style="background: var(--red); color: white; padding: 0.6rem 1.4rem; border-radius: 8px;">Get
+                    Started</a>
+            </div>
+            <div class="mobile-menu" id="mobileMenu">☰</div>
+        </div>
+    </nav>
+
+    <!-- Terms and Conditions Content -->
+    <section class="terms-content">
+        <div class="container">
+            <h1>Terms and Conditions</h1>
+            <p class="last-updated">Last updated: 1 January 2026</p>
+
+            <h2>LEGAL NOTICE</h2>
+            <p>This site is subject to the terms and conditions set out herein. By accessing and using
+                www.eventsin.co.za (the “Website”), the User (as defined at paragraph 1) agrees to be bound by these
+                Terms which are set out in this legal notice. If the User does not wish to be bound by these Terms, the
+                User may not access, display, use, utilize, benefit, enjoy, download, post, copy or distribute Content
+                obtained on the Website.</p>
+
+            <h2>1. Terms and Conditions</h2>
+            <p>These Terms (“Terms”) govern your (“User”) use of L A Media (the “Provider” “We”) website located on the
+                Website. The content on this Website is presented largely for information purposes only and nothing
+                contained in this website is intended to be instructional or constitute advice of any kind unless
+                otherwise expressly recorded on such Website. In the event that advice, in any manner or form, is
+                provided (including, without limitation, advice provided during online communications) the User is
+                cautioned to rely on such advice and the onus rests with the User to verify such advice. Further, we
+                cannot guarantee the veracity of such advice and do not guarantee such. Should the User place reliance
+                on any advice provided to them either by us, or any of our agents, we will not be held liable for any
+                loss/damages (whether direct or consequential) sustained/incurred as a result of our advice. Any and all
+                advice given by third parties on the Website is given independently of the Provided and accordingly
+                cannot to be attributable the Provider in any manner or form.</p>
+
+            <h2>2. Updating of these Terms</h2>
+            <p>From time to time, the Provider reserves the right to change, modify, amend, insert to or remove portions
+                or the whole of these Terms. Any amendment to these Terms shall become effective when such amendments
+                are posted on the Website. However, the Provider will notify the User of any Amendments to these terms
+                via email or by posting a prominent notice on the Website. The User’s continued use of this Website
+                following the posting of changes or updates will be considered notice of the User’s acceptance of these
+                Terms, including any changes or updates.</p>
+
+            <h2>3. Supplier of goods or services details</h2>
+            <p>In accordance with the disclosure requirements of the Electronic Communications and Transactions Act 25
+                of 2005, as amended (“ECTA”) the supplier of goods or services offered for sale, hire or exchange by way
+                of an electronic transaction, makes the following information available to consumers:</p>
+            <h3>3.1 Details</h3>
+            <p>Supplier is: the Provider (as defined above), a close corporation duly registered and existing under the
+                laws of South Africa registration number: 2011/015356/23, with place of registration is 40 Millbrook,
+                Segal Street, Midrand, South Africa. Notwithstanding the registered address of the Provided, the
+                Provider/Supplier will accept all legal service of any such notices at the following address:
+                info@lamedia.co.za</p>
+            <h3>3.2 Supplier’s website</h3>
+            <p>Supplier’s website is www.eventsin.co.za and its email address is info@lamedia.co.za and its url is
+                www.eventsin.co.za</p>
+
+            <h2>4. Object</h2>
+            <p>The object of the Supplier’s website is a community based website to serve as a trading portal for the
+                African Continent.</p>
+
+            <h2>5. Terms of download</h2>
+            <p>5.1 Services offered through this website by Supplier are strictly on an “as is” basis.</p>
+            <p>5.2 The Suppliers does not endorse, is not responsible or liable for any User Generated Content even
+                though it may be unlawful, harmful, harassing, libelous, delictual, privacy invading, abusive,
+                threatening, vulgar, obscene, contain nudity or otherwise objectionable or may infringe the intellectual
+                property or any other rights of another.</p>
+
+            <h2>6. Payment</h2>
+            <p>Payment to the Provider shall be made via Payfast and in accordance with Payfast’s terms and conditions
+                (which can be found at <a href="https://www.payfast.co.za/end-user-agreement/" target="_blank"
+                    style="color: var(--red);">https://www.payfast.co.za/end-user-agreement/</a> read with these Terms).
+            </p>
+
+            <h2>7. Complaints and disputes</h2>
+            <p>Provider offers Users to file complaints via the “Contact us” service as found on the Website. Currently,
+                the Supplier does not subscribe to any alternative dispute resolution code or mechanism.</p>
+
+            <h2>8. Copyright and Intellectual Property Rights</h2>
+            <p>8.1 Provider provides certain information on the Website. Content displayed at the Website is provided by
+                Provider, its affiliates or subsidiary, or any other third party owners of the content (“Content”). All
+                the proprietary works, and the compilation of the proprietary works, belong to the Provider, its
+                affiliates or subsidiary, or any third party owners of the rights (“Owners”), as the case may be, and
+                the Content is protected by South African and International Intellectual Property laws.</p>
+            <p>8.2 The Providers may make any changes to the Website, the Content, or to products or services offered
+                through the Website at any times and without notice to the User. All rights in and to the Content is
+                reserved and retained by the Owners. Except as specified in these Terms, the User is not granted a
+                license or any other right including under Copyright, Trademark, Patent or other Intellectual Property
+                Rights in or to the Content.</p>
+
+            <h2>9. Limited License to General Users</h2>
+            <p>9.1 Provider grants the User, a non-exclusive, non-transferable, limited and revocable (reversible) right
+                to access, display, use, download and otherwise copy the current and future Content for personal,
+                non-commercial and information purposes only (the “License”).</p>
+            <p>9.2 This Website and the Content may not be reproduced or otherwise exploited for any commercial purpose
+                without the express prior written consent of Provider, which may be withheld for any and no reason.</p>
+            <p>9.3 The license does not allow the User to collect product or service listings, descriptions or other
+                information displayed here, and does not allow any derivative (copied or derived) use of this Website or
+                the Content for the benefit of another third party merchant / supplier. The User may not frame the
+                Website or the Content without the express written consent of Provider, which may be withheld for any
+                and no reason.</p>
+            <p>9.4 The Provider and the Owners and Users do/may not offer products or services to minors. In the event
+                that the User is under the age of 18, such User may not act upon any offers on the Website, unless such
+                User has been emancipated by a court of law.</p>
+            <p>9.5 The User warrants that they have obtained majority status.</p>
+            <p>9.5 The Owners will not post any unlawful, harmful, harassing, libelous, privacy invading, abusive,
+                threatening, vulgar, obscene, nudity or otherwise objectionable, or posts that my may infringe the
+                intellectual property or any other rights of another;</p>
+            <p>9.5 The Provider and the Owners, their respective affiliates and/or subsidiaries reserve the right to
+                refuse service, terminate accounts, remove or edit content, or cancel orders in their sole and absolute
+                discretion without providing reasons for such actions.</p>
+            <p>9.6 Any unauthorised use terminates this license.</p>
+
+            <h2>10. Limited License to Registered Users</h2>
+            <p>10.1 Provider allows and processes the registration of certain corporate users (“Registered User”) at the
+                Website.</p>
+            <p>10.2 Subject to these Terms, a non-exclusive, non-transferable, limited and revocable right is granted to
+                Registered Users to access and for the purposes agreed to by the Registered User and Provider in their
+                respective agreements.</p>
+            <p>10.3 This Website and the Content may only be: visited; or otherwise exploited, for the specific purposes
+                set out in this agreement.</p>
+            <p>10.4 The License shall not afforded the Registered User to collect product and/or service listings,
+                descriptions and/or other information displayed on the Website or these Terms. Without limiting this
+                paragraph such License does not permit any derivative use of this Website or the Content for the benefit
+                of another merchant/supplier.</p>
+            <p>10.5 The Registered User may not frame the Website or the Content without the express written consent of
+                Provider, which may be withheld for any and no reason and shall be exercised in the sole and absolute
+                discretion of the Provider.</p>
+            <p>10.6 The Provider and the Owners, their affiliates and/or subsidiaries reserve the right, in their sole
+                and absolute, discretion to refuse service, terminate accounts, remove or edit content, or cancel
+                orders.</p>
+            <p>10.7 Any unauthorised use terminates this license.</p>
+            <p>10.8 All terms and conditions that are applicable to Users in these Terms shall apply mutatis mutandis to
+                Registered Users.</p>
+
+            <h2>11. Limitation of liability</h2>
+            <p>11.1 Subject to sections 43(5) and 43(6) of ECTA, and to the extent permitted by law, the Website and all
+                Content on the Website, are provided on an “as is” basis, and may include, without limitation,
+                inaccuracies or typographical errors and Provider, Owners, suppliers, employees, directors partners,
+                affiliates and agents will not be liable for any damage, or loss or liability of any nature incurred by
+                whoever as a result of any action or omission by them or the Registered Users who post on the website.
+                The Owners make no warranty or representation as to the availability, accuracy or completeness of the
+                Content, or any third-party content accessible on the website or via an Internet link.</p>
+            <p>11.2 Neither Provider nor any holding company, affiliate or subsidiary of Provider or Owners, will be
+                held responsible for any damage of any kind, related to the use of, or the inability to access or use
+                the Content or the Website or any functionality, or of any linked website to the extent permissible by
+                law.</p>
+            <p>11.3 The Provider does not take responsibility for the content and/or services or products offered on
+                third party sites or services which may be linked to this website and gives no warranty, guarantee and
+                makes no representation in respect of such linked sites.</p>
+            <p>11.4 This website of the Suppliers also contains advertisements, advertorials and other promotional
+                content. This may include banners, pop-up windows, buttons, links and advertising sponsorships. Unless
+                specifically otherwise indicated, the Suppliers does not endorse any product whose services are
+                advertised or promoted on this website nor does the Supplier make any representation or give any
+                warranty in regard to the content, accuracy, suitability or fitness for purpose of any material,
+                information or data contained in or linked to any advertisement on this website.</p>
+
+            <h2>12. Privacy, access to and use of information</h2>
+            <p>12.1 The Provider receives various types of information, contents and posts (“Information”) from Users
+                who access the Website, including personal information as detailed in the Promotion of Access to
+                Information Act Act 2 of 2000, as amended (“PAIA”) and as detailed in section 1 of the ECTA (“Personal
+                Information”).</p>
+            <p>12.2 The Provider may electronically collect, store and use Personal Information, including names,
+                contact details, surfing patterns, email, IP address etc.</p>
+            <p>12.3 Whenever the User is of the opinion that Provider fails to comply with section 51 of the ECTA, the
+                User will contact the Provider by sending an email to info@lamedia.co.za. The Provider will review the
+                User’s representations made by email and, if within the Provider’s sole and absolute discretion
+                advisable, take corrective action and in any event within 7 (seven) working days respond to User
+                informing about corrective actions taken, if any.</p>
+            <p>12.4 Interception of communications. Despite such undertaking, it is possible for Internet-based
+                communications to be intercepted. Without the use of encryption, the Internet is not a secure medium and
+                privacy cannot be ensured. Internet e-mail is vulnerable to interception and forging. The Owners will
+                not be responsible for any damages that the User or any third party may suffer, whether direct or
+                consequential, as a result of the transmission of confidential or disclosed information that the User
+                makes to the Owners and/or Providers through the Internet, and/or that the User expressly or implicitly
+                authorises the Owners to make, and/or for any errors or any changes made to any transmitted information.
+            </p>
+            <p>12.5 To ensure acquaintance with and awareness of the privacy measures and policies of the Provider, the
+                User is urged to take care to read and understand the underlying privacy clauses incorporated in these
+                Terms.</p>
+
+            <h2>13. Privacy – casual surfing</h2>
+            <p>13.1 The User may visit the Website without providing any personal information.</p>
+            <p>13.2 The User accordingly grants express written permission for the Website servers in such instances
+                collecting the IP address of the User computer, but not the email address or any other distinguishing
+                information.</p>
+            <p>13.3 This information is aggregated (added up) to measure the number of visits, average time spent at the
+                Website, pages viewed, etc.</p>
+            <p>13.4 The Provider shall utilise this information to determine use of the Website, and to improve Content.
+            </p>
+            <p>13.5 The Provider shall assume no obligation to protect this information, and may copy, distribute or
+                otherwise use the information. However, the Provider shall at all times prescribe and abide to all such
+                laws as promulgated by the National Parliament of the Government of the Republic of South Africa, from
+                time to time, and as the case may be.</p>
+
+            <h2>14. Privacy – unsolicited information</h2>
+            <p>14.1 If the User posts unsolicited content or other information (“Information”) to the Website and does
+                not indicate otherwise, the User grants to the Owners a non-exclusive; royalty-free; perpetual
+                (everlasting); irrevocable (irreversible); and fully sub-licensable, right to use, reproduce, modify,
+                adapt, publish, translate, create derivative works from, distribute, and display such Information
+                throughout the world in any media.</p>
+            <p>14.2 The User grants to the Owners the right to use the name that the User submits in connection with
+                such Information, if they choose. The User warrants: that the User owns or otherwise controls all of the
+                rights to the Information that the User posts; that the Information and contents is accurate and
+                correct; that by the supply of the Information to Provider; the User does not violate this Policy and
+                does not infringe the rights of any person or entity; and that the User indemnifies and holds harmless
+                the Owners and the Provider for all claims resulting from the receipt by the Provider of the Information
+                the User supplies to it.</p>
+            <p>14.3 The Provider may monitor and edit or remove any Information, where posted to public pages. The
+                Provider takes no responsibility, and assumes no liability for any Information posted by the User or any
+                third party.</p>
+
+            <h2>15. Privacy – solicited information the User gives to Provider</h2>
+            <p>15.1 The Provider requires certain Personal Information necessary to process transactions if the User
+                requires any of Provider’s products or services.</p>
+            <p>15.2 Provider receives and stores all Information, including Personal Information which the User enters
+                on the Website or gives to Provider, in any other way. The User may choose not to provide certain
+                Personal Information, but that may limit the services or products that the User may wish to obtain from
+                this Provider.</p>
+            <p>15.3 Provider provides its products and services in conjunction with its affiliates and/or subsidiaries.
+                In this regard and unless specifically restricted by the User from the license below, the User and when
+                entering into the specific transactions in question expressly grants in writing to the Owners and the
+                Provider a non-exclusive; royalty-free; perpetual; irrevocable; and fully sub-licensable, right to use,
+                reproduce, modify, adapt, publish, translate, create derivative works from, distribute, and display such
+                Information throughout the world in any media.</p>
+            <p>15.4 The User’s Information that is required by affiliates and subsidiaries to give effect to
+                transactions that the User choose to enter into, is shared with those entities.</p>
+
+            <h2>16. Privacy – promotional information</h2>
+            <p>Provider aspires to provide first-class service to its customers, which requires Provider providing
+                information to the User about new services or special offers. In each instance, the User is provided an
+                opportunity to opt-out of such information circulars. For more information, please contact
+                info@lamedia.co.za</p>
+
+            <h2>17. Privacy – business transfers</h2>
+            <p>Provider may enter into business arrangements and its customer base is one of the more valued assets. In
+                such an event, customer Information will be one of the transferable assets.</p>
+
+            <h2>18. Privacy – lawful purposes</h2>
+            <p>When the Provider is served with due legal process requiring the delivery of Personal Information, it has
+                the legal duty to abide by that demand, and will do so. Provider may also impart Personal Information if
+                permitted or required to do so by law.</p>
+
+            <h2>19. Privacy – surveys and statistical profiles</h2>
+            <p>19.1 Provider understands that efficiency and customer care translates to good service. Provider may
+                periodically conduct online customer care surveys to enable the updating of service standards.</p>
+            <p>19.2 When it conducts a survey, Provider must inform the User how the information gathered will be used,
+                and provide the User with the opportunity to opt-out from such surveys.</p>
+            <p>19.3 Despite terms to the contrary, Provider may choose to use Personal Information to compile profiles
+                for statistical purposes and may choose to trade with such profiles and statistical data, as long as the
+                profiles or statistical data cannot be linked to any specific data subject, including the User, by a
+                third party.</p>
+
+            <h2>20. Privacy – storage</h2>
+            <p>Personal Information will be stored for as long as it is used and for a period of five (5) years,
+                together with a record of the Personal Information and the specific purposes it was collected for.
+                Personal Information will be destroyed once it has become obsolete (out of date or unusable).</p>
+
+            <h2>21. Privacy – interception</h2>
+            <p>Subject to the Regulation of Interception of Communications Act Act 70 of 2002, as amended, (“RICA”), the
+                User hereby expressly consents that the Provider may intercept, block, read, delete, disclose and use
+                all communications sent or otherwise communicated to the Provider, its employees, directors, agents and
+                affiliates and/or subsidiaries. Further, the User agrees that such consent satisfies the requirements of
+                ECTA and RIC for consent in “writing” as defined.</p>
+
+            <h2>22. Choice of Law</h2>
+            <p>22.1 This Website is controlled, operated and administered by Provider from its offices as set out below
+                within the Republic of South Africa.</p>
+            <p>22.2 These Terms will be governed by the laws of the Republic of South Africa, and the User consents to
+                the non-exclusive jurisdiction of the High Court of South Africa Gauteng Local Division, Johannesburg in
+                the event of any dispute.</p>
+            <p>22.3 If any of the provisions of these Terms are found by a court of competent jurisdiction to be invalid
+                or unenforceable, that provision will be enforced to the maximum extent permissible so as to give effect
+                to the intent of these Terms, and the remainder of these Terms will continue in full force.</p>
+            <p>22.4 These Terms constitutes the entire agreement between the Provider and the User with regard to the
+                use of the Content and this Website.</p>
+
+            <h2>23. Contact Details</h2>
+            <p>In the event that you need to contact Provider for purposes related to these Terms and Conditions, please
+                send an email to us at <a href="mailto:info@lamedia.co.za"
+                    style="color: var(--red);">info@lamedia.co.za</a>.</p>
+        </div>
+    </section>
+
+    <!-- Footer (same as index) -->
+<footer>
+    <div class="container">
+        <div class="footer-grid">
+            <!-- Logo + description + social icons -->
+            <div>
+                <div class="logo" style="margin-bottom:1rem;">
+                    <img src="images/logo.png" alt="Events In" style="height:35px; filter:brightness(0) invert(1);">
+                </div>
+                <p style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
+                    Collect every moment from your event guests — simple, secure, no apps needed.
+                </p>
+                <div style="margin-top:1rem; display:flex; gap:1rem;">
+                    <a href="https://www.instagram.com/events_in_za/" target="_blank"
+                        style="color:#64748b; font-size:1.2rem;">
+                        <i class="fab fa-instagram"></i>
+                    </a>
+                    <a href="https://www.facebook.com/eventsinza" target="_blank"
+                        style="color:#64748b; font-size:1.2rem;">
+                        <i class="fab fa-facebook"></i>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Product (now includes Contact) -->
+            <div class="footer-links">
+                <h4>Product</h4>
+                <a href="index.html#features">Features</a>
+                <a href="index.html#how">How It Works</a>
+                <a href="index.html#occasions">Occasions</a>
+                <a href="pricing.html">Pricing</a>
+                <a href="contact-us.html">Contact</a>
+            </div>
+
+            <!-- Legal -->
+            <div class="footer-links">
+                <h4>Legal</h4>
+                <a href="privacy-policy.html">Privacy Policy</a>
+                <a href="terms-and-conditions.html">Terms of Service</a>
+                <a href="refunds-cancellations.html">Refund Policy</a>
+                <a href="disclaimer.html">Disclaimer</a>
+                <a href="content-moderation.html">Content Moderation</a>
+                <a href="acceptable-use.html">Acceptable Use</a>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <div class="copyright">© 2026 Events-In. All rights reserved.</div>
+            <div class="copyright">Made by 6th Tally</div>
+        </div>
+    </div>
+</footer>
+
+    <!-- Simple JS for mobile menu toggle (same as index) -->
+    <script>
+        const mobileMenu = document.getElementById('mobileMenu');
+        const navLinks = document.getElementById('navLinks');
+        if (mobileMenu && navLinks) {
+            mobileMenu.addEventListener('click', () => {
+                navLinks.classList.toggle('active');
+                mobileMenu.textContent = navLinks.classList.contains('active') ? '✕' : '☰';
+            });
+        }
+    </script>
+</body>
+
+</html>
