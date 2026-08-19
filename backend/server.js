@@ -224,12 +224,9 @@ app.post('/api/register', async (req, res) => {
 app.post('/api/payfast-notify', async (req, res) => {
   console.log('📥 Payfast IPN received:', JSON.stringify(req.body));
 
-  // Always respond 200 immediately
-  res.status(200).send('OK');
-
   if (!req.body || Object.keys(req.body).length === 0) {
     console.error('❌ IPN body is empty');
-    return;
+    return res.status(400).send('Invalid IPN');
   }
 
   // Signature verification
@@ -250,15 +247,14 @@ app.post('/api/payfast-notify', async (req, res) => {
 
   console.log('🔑 Signature — Expected:', expectedSignature, '| Received:', signature);
 
-  if (expectedSignature !== signature) {
-    console.warn('⚠️ Signature mismatch — processing anyway (sandbox mode)');
-    // Uncomment in production:
-    // return;
+  if (!signature || expectedSignature !== signature) {
+    console.warn('⚠️ Invalid PayFast IPN signature — rejecting request');
+    return res.status(400).send('Invalid signature');
   }
 
   if (req.body.payment_status !== 'COMPLETE') {
     console.log('⏭️ Payment not COMPLETE:', req.body.payment_status);
-    return;
+    return res.status(200).send('OK');
   }
 
   const { m_payment_id, custom_str1: email, custom_str2: plan, amount_gross } = req.body;
@@ -278,9 +274,11 @@ app.post('/api/payfast-notify', async (req, res) => {
     });
 
     console.log(`✅ IPN stored — ${email} | Plan: ${plan} | ID: ${m_payment_id}`);
+    return res.status(200).send('OK');
 
   } catch (error) {
     console.error('❌ Firestore IPN write error:', error);
+    return res.status(500).send('Server error');
   }
 });
 
