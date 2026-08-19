@@ -54,6 +54,31 @@ function getPlanDays(plan) {
   return days[plan] || 0;
 }
 
+// ==================== FIREBASE AUTH MIDDLEWARE ====================
+async function requireAuth(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+
+    if (!authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const idToken = authHeader.substring(7).trim();
+
+    if (!idToken) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const decodedToken = await admin.auth().verifyIdToken(idToken);
+
+    req.user = decodedToken;
+    next();
+  } catch (error) {
+    console.error('❌ Authentication error:', error.message);
+    return res.status(401).json({ error: 'Invalid or expired authentication token' });
+  }
+}
+
 // ==================== HEALTH CHECK ====================
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -61,13 +86,9 @@ app.get('/api/health', (req, res) => {
 
 // ==================== CLOUDINARY SIGNED UPLOAD ====================
 // Frontend calls this to get a signed upload signature — no API secret exposed
-app.post('/api/sign-upload', async (req, res) => {
+app.post('/api/sign-upload', requireAuth, async (req, res) => {
   try {
-    const { userId } = req.body;
-
-    if (!userId) {
-      return res.status(400).json({ error: 'Missing userId' });
-    }
+    const userId = req.user.uid;
 
     // Check user exists and has upload quota
     const userDoc = await db.collection('users').doc(userId).get();
@@ -119,11 +140,12 @@ app.post('/api/sign-upload', async (req, res) => {
 
 // ==================== SAVE UPLOAD RECORD ====================
 // Called after successful Cloudinary upload to save metadata in Firestore
-app.post('/api/save-upload', async (req, res) => {
+app.post('/api/save-upload', requireAuth, async (req, res) => {
   try {
-    const { userId, url, publicId, fileName, fileSize, fileType } = req.body;
+    const { url, publicId, fileName, fileSize, fileType } = req.body;
+    const userId = req.user.uid;
 
-    if (!userId || !url || !publicId) {
+    if (!url || !publicId) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
@@ -148,11 +170,12 @@ app.post('/api/save-upload', async (req, res) => {
 });
 
 // ==================== DELETE UPLOAD ====================
-app.delete('/api/delete-upload', async (req, res) => {
+app.delete('/api/delete-upload', requireAuth, async (req, res) => {
   try {
-    const { userId, uploadId, publicId } = req.body;
+    const { uploadId, publicId } = req.body;
+    const userId = req.user.uid;
 
-    if (!userId || !uploadId || !publicId) {
+    if (!uploadId || !publicId) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
