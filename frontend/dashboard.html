@@ -1002,21 +1002,32 @@
       }
     }
 
-    async function deleteUpload(uploadId, publicId) {
-      if (!confirm('Delete this photo permanently?')) return;
-      try {
-        await fetch(`${BACKEND}/api/delete-upload`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: currentUser.uid, uploadId, publicId })
-        });
-        uploads = uploads.filter(u => u.id !== uploadId);
-        renderGallery();
-        updateStats();
-      } catch (e) {
-        alert('Delete failed: ' + e.message);
-      }
+async function deleteUpload(uploadId, publicId) {
+  if (!confirm('Delete this photo permanently?')) return;
+  try {
+    const idToken = await currentUser.getIdToken();
+
+    const response = await fetch(`${BACKEND}/api/delete-upload`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`
+      },
+      body: JSON.stringify({ uploadId, publicId })
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || 'Delete failed');
     }
+
+    uploads = uploads.filter(u => u.id !== uploadId);
+    renderGallery();
+    updateStats();
+  } catch (e) {
+    alert('Delete failed: ' + e.message);
+  }
+}
 
     function openLightbox(index) {
       const upload = uploads[index];

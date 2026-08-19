@@ -782,6 +782,8 @@
       btn.disabled = true;
       btn.textContent = 'Uploading...';
 
+  const idToken = await currentUser.getIdToken();
+
       let successCount = 0;
       let failCount = 0;
 
@@ -798,8 +800,10 @@
         try {
           const signRes = await fetch(`${BACKEND}/api/sign-upload`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: currentUser.uid })
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${idToken}`
+            }
           });
 
           if (!signRes.ok) {
@@ -834,18 +838,25 @@
             xhr.send(formData);
           });
 
-          await fetch(`${BACKEND}/api/save-upload`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              userId: currentUser.uid,
-              url: uploadRes.secure_url,
-              publicId: uploadRes.public_id,
-              fileName: file.name,
-              fileSize: file.size,
-              fileType: file.type
-            })
-          });
+      const saveRes = await fetch(`${BACKEND}/api/save-upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          url: uploadRes.secure_url,
+          publicId: uploadRes.public_id,
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type
+        })
+      });
+
+      if (!saveRes.ok) {
+        const err = await saveRes.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to save upload');
+      }
 
           overlay.innerHTML = '<i class="fas fa-check-circle" style="font-size:1.8rem;color:#10b981"></i>';
           successCount++;
