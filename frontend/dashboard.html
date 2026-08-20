@@ -948,7 +948,7 @@
         return `<div class="gallery-item" onclick="openLightbox(${i})">
         ${media}
         <div class="item-overlay">
-          <button class="item-delete" onclick="event.stopPropagation(); deleteUpload('${upload.id}', '${upload.publicId}')">
+          <button class="item-delete" onclick="event.stopPropagation(); deleteUpload('${upload.id}')">
             <i class="fas fa-trash-alt"></i> Delete
           </button>
         </div>
@@ -1002,7 +1002,7 @@
       }
     }
 
-async function deleteUpload(uploadId, publicId) {
+async function deleteUpload(uploadId) {
   if (!confirm('Delete this photo permanently?')) return;
   try {
     const idToken = await currentUser.getIdToken();
@@ -1013,7 +1013,7 @@ async function deleteUpload(uploadId, publicId) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${idToken}`
       },
-      body: JSON.stringify({ uploadId, publicId })
+      body: JSON.stringify({ uploadId })
     });
 
     if (!response.ok) {

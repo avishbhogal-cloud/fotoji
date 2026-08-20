@@ -79,6 +79,21 @@ async function requireAuth(req, res, next) {
   }
 }
 
+async function requireAdmin(req, res, next) {
+  try {
+    const userDoc = await db.collection('users').doc(req.user.uid).get();
+
+    if (!userDoc.exists || userDoc.data().isAdmin !== true) {
+      return res.status(403).json({ error: 'Administrator access required' });
+    }
+
+    next();
+  } catch (error) {
+    console.error('❌ Administrator authorization error:', error.message);
+    return res.status(500).json({ error: 'Unable to verify administrator access' });
+  }
+}
+
 // ==================== HEALTH CHECK ====================
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -172,10 +187,10 @@ app.post('/api/save-upload', requireAuth, async (req, res) => {
 // ==================== DELETE UPLOAD ====================
 app.delete('/api/delete-upload', requireAuth, async (req, res) => {
   try {
-    const { uploadId, publicId } = req.body;
+    const { uploadId } = req.body;
     const userId = req.user.uid;
 
-    if (!uploadId || !publicId) {
+    if (!uploadId) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
@@ -186,7 +201,12 @@ app.delete('/api/delete-upload', requireAuth, async (req, res) => {
     }
 
     // Delete from Cloudinary
-    await cloudinary.uploader.destroy(publicId);
+    const storedPublicId = uploadDoc.data().publicId;
+    if (!storedPublicId) {
+      return res.status(409).json({ error: 'Upload has no associated Cloudinary asset' });
+    }
+
+    await cloudinary.uploader.destroy(storedPublicId);
 
     // Delete from Firestore
     await db.collection('uploads').doc(uploadId).delete();
@@ -212,16 +232,18 @@ app.post('/api/register', async (req, res) => {
   }
 
   try {
-    let userId;
     try {
-      const existingUser = await admin.auth().getUserByEmail(email);
-      userId = existingUser.uid;
-      console.log(`ℹ️ Free user already exists: ${email}`);
+      await admin.auth().getUserByEmail(email);
+      return res.status(409).json({ error: 'An account with this email already exists' });
     } catch (notFoundErr) {
-      const newUser = await admin.auth().createUser({ email, password, emailVerified: false });
-      userId = newUser.uid;
-      console.log(`✅ New free user created: ${email}`);
+      if (notFoundErr.code !== 'auth/user-not-found') {
+        throw notFoundErr;
+      }
     }
+
+    const newUser = await admin.auth().createUser({ email, password, emailVerified: false });
+    const userId = newUser.uid;
+    console.log(`✅ New free user created: ${email}`);
 
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -245,8 +267,6 @@ app.post('/api/register', async (req, res) => {
 
 // ==================== PAYFAST IPN ====================
 app.post('/api/payfast-notify', async (req, res) => {
-  console.log('📥 Payfast IPN received:', JSON.stringify(req.body));
-
   if (!req.body || Object.keys(req.body).length === 0) {
     console.error('❌ IPN body is empty');
     return res.status(400).send('Invalid IPN');
@@ -267,8 +287,6 @@ app.post('/api/payfast-notify', async (req, res) => {
     : pfParamString;
 
   const expectedSignature = crypto.createHash('md5').update(stringToHash).digest('hex');
-
-  console.log('🔑 Signature — Expected:', expectedSignature, '| Received:', signature);
 
   if (!signature || expectedSignature !== signature) {
     console.warn('⚠️ Invalid PayFast IPN signature — rejecting request');
@@ -369,15 +387,28 @@ app.post('/api/complete-registration', async (req, res) => {
 });
 
 // ==================== CHECK PAYMENT STATUS ====================
-app.get('/api/check-payment/:paymentId', async (req, res) => {
+app.get('/api/check-payment/:paymentId', requireAuth, async (req, res) => {
   try {
     const doc = await db.collection('pending_payments').doc(req.params.paymentId).get();
     if (!doc.exists) return res.json({ found: false });
-    res.json({ found: true, verified: doc.data().verified, data: doc.data() });
+
+    const payment = doc.data();
+    const authenticatedEmail = (req.user.email || '').trim().toLowerCase();
+    const paymentEmail = (payment.email || '').trim().toLowerCase();
+
+    if (!authenticatedEmail || authenticatedEmail !== paymentEmail) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+
+    res.json({ found: true, verified: payment.verified === true });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
+
+// All administrative APIs require both a valid Firebase ID token and a
+// server-side administrator check against the authenticated user's record.
+app.use('/api/admin', requireAuth, requireAdmin);
 
 // ==================== ADMIN: GET ALL USERS ====================
 app.get('/api/admin/users', async (req, res) => {
@@ -659,11 +690,6 @@ app.get('/api/cron/process-expired', async (req, res) => {
 // ==================== ADMIN: VIEW ARCHIVED IMAGES ====================
 // Admin-only endpoint to browse archived images
 app.get('/api/admin/archived', async (req, res) => {
-  const secret = req.headers['x-admin-secret'] || req.query.secret;
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
   try {
     const snap = await db.collection('uploads')
       .where('archived', '==', true)
