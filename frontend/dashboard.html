@@ -824,6 +824,29 @@
     let userData = null;
     let uploads = [];
 
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeDocumentId(value) {
+      const id = String(value || '');
+      return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : '';
+    }
+
+    function safeMediaUrl(value) {
+      try {
+        const url = new URL(String(value));
+        return url.protocol === 'https:' ? url.href : '';
+      } catch {
+        return '';
+      }
+    }
+
     auth.onAuthStateChanged(async user => {
       if (user) {
         currentUser = user;
@@ -890,8 +913,12 @@
         const remaining = limit === 'unlimited' ? '∞' : Math.max(0, limit - used);
 
         document.getElementById('statUploads').textContent = used;
-        document.getElementById('statPlan').innerHTML =
-          `<span class="plan-badge plan-${userData.plan}">${userData.plan}</span>`;
+        const planValue = String(userData.plan || 'free');
+        const planClass = /^[A-Za-z0-9_-]{1,32}$/.test(planValue) ? planValue : 'free';
+        const planBadge = document.createElement('span');
+        planBadge.className = `plan-badge plan-${planClass}`;
+        planBadge.textContent = planValue;
+        document.getElementById('statPlan').replaceChildren(planBadge);
         document.getElementById('statRemaining').textContent = remaining;
 
         // Expiry and warning banner
@@ -941,16 +968,18 @@
 
       grid.innerHTML = uploads.map((upload, i) => {
         const isVideo = upload.type && upload.type.startsWith('video');
+        const mediaUrl = escapeHtml(safeMediaUrl(upload.url));
+        const uploadId = safeDocumentId(upload.id);
         const media = isVideo
-          ? `<video src="${upload.url}" muted loop></video>`
-          : `<img src="${upload.url}" alt="${upload.name || 'photo'}" loading="lazy" />`;
+          ? `<video src="${mediaUrl}" muted loop></video>`
+          : `<img src="${mediaUrl}" alt="${escapeHtml(upload.name || 'photo')}" loading="lazy" />`;
 
         return `<div class="gallery-item" onclick="openLightbox(${i})">
         ${media}
         <div class="item-overlay">
-          <button class="item-delete" onclick="event.stopPropagation(); deleteUpload('${upload.id}')">
+          ${uploadId ? `<button class="item-delete" onclick="event.stopPropagation(); deleteUpload('${uploadId}')">
             <i class="fas fa-trash-alt"></i> Delete
-          </button>
+          </button>` : ''}
         </div>
       </div>`;
       }).join('');
@@ -1035,15 +1064,17 @@ async function deleteUpload(uploadId) {
       const img = document.getElementById('lightboxImg');
       const video = document.getElementById('lightboxVideo');
       const isVideo = upload.type && upload.type.startsWith('video');
+      const mediaUrl = safeMediaUrl(upload.url);
+      if (!mediaUrl) return;
 
       if (isVideo) {
         img.style.display = 'none';
         video.style.display = 'block';
-        video.src = upload.url;
+        video.src = mediaUrl;
       } else {
         video.style.display = 'none';
         img.style.display = 'block';
-        img.src = upload.url;
+        img.src = mediaUrl;
       }
       lightbox.classList.add('active');
     }

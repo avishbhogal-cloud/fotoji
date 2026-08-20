@@ -1,6 +1,8 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const cloudinary = require('cloudinary').v2;
@@ -29,9 +31,54 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+const defaultAllowedOrigins = [
+  'https://events-in-2ff62.web.app',
+  'https://events-in-2ff62.firebaseapp.com',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000'
+];
+const configuredAllowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredAllowedOrigins]);
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(new Error('Origin not allowed by CORS'));
+  },
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret'],
+  maxAge: 86400
+}));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+
+const registrationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many registration attempts. Please try again later.' }
+});
+const contactLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many contact requests. Please try again later.' }
+});
+const paymentStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many payment-status requests. Please try again later.' }
+});
 
 // ==================== HELPERS ====================
 function getPhotoLimit(plan) {
@@ -41,7 +88,65 @@ function getPhotoLimit(plan) {
     event: 200,    '150': 200,
     pro: 500,      '500': 500
   };
-  return limits[plan] !== undefined ? limits[plan] : 'unlimited';
+  return limits[plan];
+}
+
+const PUBLIC_PLANS = new Set(['free']);
+const PAID_PLANS = new Set(['personal', '50', 'event', '150', 'pro', '500']);
+const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const PAYMENT_ID_PATTERN = /^[A-Za-z0-9@._+-]{1,200}$/;
+
+function normalizeEmail(value) {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 254 && EMAIL_PATTERN.test(email) ? email : null;
+}
+
+function normalizeText(value, maxLength, { required = false, multiline = false } = {}) {
+  if (value === undefined || value === null) return required ? null : '';
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  if ((required && !normalized) || normalized.length > maxLength) return null;
+  const disallowed = multiline ? /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/ : /[\u0000-\u001F\u007F]/;
+  return disallowed.test(normalized) ? null : normalized;
+}
+
+function normalizePlan(value, allowedPlans) {
+  if (typeof value !== 'string') return null;
+  const plan = value.trim().toLowerCase();
+  return allowedPlans.has(plan) ? plan : null;
+}
+
+function normalizeDocumentId(value) {
+  if (typeof value !== 'string') return null;
+  const id = value.trim();
+  return DOCUMENT_ID_PATTERN.test(id) ? id : null;
+}
+
+function normalizePaymentId(value) {
+  if (typeof value !== 'string') return null;
+  const id = value.trim();
+  return PAYMENT_ID_PATTERN.test(id) ? id : null;
+}
+
+function normalizePassword(value) {
+  if (typeof value !== 'string' || value.length < 6 || value.length > 128) return null;
+  return /[\u0000-\u001F\u007F]/.test(value) ? null : value;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sendInternalError(res, publicMessage = 'An internal server error occurred') {
+  return res.status(500).json({ error: publicMessage });
 }
 
 function getPlanDays(plan) {
@@ -149,7 +254,7 @@ app.post('/api/sign-upload', requireAuth, async (req, res) => {
 
   } catch (error) {
     console.error('❌ Sign upload error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to authorize upload');
   }
 });
 
@@ -180,18 +285,18 @@ app.post('/api/save-upload', requireAuth, async (req, res) => {
 
   } catch (error) {
     console.error('❌ Save upload error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to save upload');
   }
 });
 
 // ==================== DELETE UPLOAD ====================
 app.delete('/api/delete-upload', requireAuth, async (req, res) => {
   try {
-    const { uploadId } = req.body;
+    const uploadId = normalizeDocumentId(req.body.uploadId);
     const userId = req.user.uid;
 
     if (!uploadId) {
-      return res.status(400).json({ error: 'Missing required fields' });
+      return res.status(400).json({ error: 'Invalid upload ID' });
     }
 
     // Verify the upload belongs to this user
@@ -215,16 +320,19 @@ app.delete('/api/delete-upload', requireAuth, async (req, res) => {
 
   } catch (error) {
     console.error('❌ Delete upload error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to delete upload');
   }
 });
 
 // ==================== FREE PLAN REGISTRATION ====================
-app.post('/api/register', async (req, res) => {
-  const { email, password, plan, eventName } = req.body;
+app.post('/api/register', registrationLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = normalizePassword(req.body.password);
+  const plan = normalizePlan(req.body.plan, PUBLIC_PLANS);
+  const eventName = normalizeText(req.body.eventName, 120);
 
-  if (!email || !password || !plan) {
-    return res.status(400).json({ error: 'Missing required fields' });
+  if (!email || !password || !plan || eventName === null) {
+    return res.status(400).json({ error: 'Invalid registration details' });
   }
 
   if (plan !== 'free') {
@@ -261,7 +369,7 @@ app.post('/api/register', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Free registration error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to create account');
   }
 });
 
@@ -298,11 +406,14 @@ app.post('/api/payfast-notify', async (req, res) => {
     return res.status(200).send('OK');
   }
 
-  const { m_payment_id, custom_str1: email, custom_str2: plan, amount_gross } = req.body;
+  const m_payment_id = normalizePaymentId(req.body.m_payment_id);
+  const email = normalizeEmail(req.body.custom_str1);
+  const plan = normalizePlan(req.body.custom_str2, PAID_PLANS);
+  const { amount_gross } = req.body;
 
   if (!m_payment_id || !email || !plan) {
-    console.error('❌ Missing IPN fields:', { m_payment_id, email, plan });
-    return;
+    console.error('❌ Invalid required PayFast IPN fields');
+    return res.status(400).send('Invalid IPN');
   }
 
   try {
@@ -324,11 +435,14 @@ app.post('/api/payfast-notify', async (req, res) => {
 });
 
 // ==================== COMPLETE REGISTRATION AFTER PAYMENT ====================
-app.post('/api/complete-registration', async (req, res) => {
-  const { email, password, paymentId, eventName } = req.body;
+app.post('/api/complete-registration', paymentStatusLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = normalizePassword(req.body.password);
+  const paymentId = normalizePaymentId(req.body.paymentId);
+  const eventName = normalizeText(req.body.eventName, 120);
 
-  if (!email || !password || !paymentId) {
-    return res.status(400).json({ error: 'Missing required fields' });
+  if (!email || !password || !paymentId || eventName === null) {
+    return res.status(400).json({ error: 'Invalid registration details' });
   }
 
   try {
@@ -338,7 +452,13 @@ app.post('/api/complete-registration', async (req, res) => {
       return res.status(400).json({ error: 'Payment not confirmed yet' });
     }
 
-    const { plan, amount } = paymentDoc.data();
+    const paymentData = paymentDoc.data();
+    const plan = normalizePlan(paymentData.plan, PAID_PLANS);
+    const { amount } = paymentData;
+    if (!plan) {
+      console.error('❌ Pending payment contains an invalid plan');
+      return res.status(400).json({ error: 'Payment record is invalid' });
+    }
 
     let userId;
     try {
@@ -382,14 +502,17 @@ app.post('/api/complete-registration', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Complete registration error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to complete registration');
   }
 });
 
 // ==================== CHECK PAYMENT STATUS ====================
-app.get('/api/check-payment/:paymentId', requireAuth, async (req, res) => {
+app.get('/api/check-payment/:paymentId', paymentStatusLimiter, requireAuth, async (req, res) => {
   try {
-    const doc = await db.collection('pending_payments').doc(req.params.paymentId).get();
+    const paymentId = normalizePaymentId(req.params.paymentId);
+    if (!paymentId) return res.status(400).json({ error: 'Invalid payment ID' });
+
+    const doc = await db.collection('pending_payments').doc(paymentId).get();
     if (!doc.exists) return res.json({ found: false });
 
     const payment = doc.data();
@@ -402,7 +525,8 @@ app.get('/api/check-payment/:paymentId', requireAuth, async (req, res) => {
 
     res.json({ found: true, verified: payment.verified === true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('❌ Check payment error:', error);
+    sendInternalError(res, 'Unable to check payment status');
   }
 });
 
@@ -417,7 +541,8 @@ app.get('/api/admin/users', async (req, res) => {
     const users = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     res.json({ users });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('❌ Admin users error:', error);
+    sendInternalError(res, 'Unable to load users');
   }
 });
 
@@ -428,7 +553,8 @@ app.get('/api/admin/uploads', async (req, res) => {
     const uploads = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     res.json({ uploads });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('❌ Admin uploads error:', error);
+    sendInternalError(res, 'Unable to load uploads');
   }
 });
 
@@ -439,7 +565,8 @@ app.get('/api/admin/payments', async (req, res) => {
     const payments = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     res.json({ payments });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('❌ Admin payments error:', error);
+    sendInternalError(res, 'Unable to load payments');
   }
 });
 
@@ -469,14 +596,22 @@ async function sendEmail(to, subject, html) {
 }
 
 // ==================== CONTACT FORM ====================
-app.post('/api/contact', async (req, res) => {
-  const { name, surname, email, message } = req.body;
+app.post('/api/contact', contactLimiter, async (req, res) => {
+  const name = normalizeText(req.body.name, 100, { required: true });
+  const surname = normalizeText(req.body.surname, 100);
+  const email = normalizeEmail(req.body.email);
+  const message = normalizeText(req.body.message, 5000, { required: true, multiline: true });
 
-  if (!name || !email || !message) {
-    return res.status(400).json({ error: 'Missing required fields' });
+  if (!name || surname === null || !email || !message) {
+    return res.status(400).json({ error: 'Invalid contact-form details' });
   }
 
   try {
+    const safeName = escapeHtml(name);
+    const safeSurname = escapeHtml(surname);
+    const safeEmail = escapeHtml(email);
+    const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+
     // Email to site owner
     await sendEmail(
       'info@eventsin.co.za',
@@ -485,10 +620,10 @@ app.post('/api/contact', async (req, res) => {
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
         <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
         <h2 style="color:#1e3a8a;">New Contact Message</h2>
-        <p><strong>Name:</strong> ${name} ${surname || ''}</p>
-        <p><strong>Email:</strong> <a href="mailto:${email}">${email}</a></p>
+        <p><strong>Name:</strong> ${safeName} ${safeSurname}</p>
+        <p><strong>Email:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
         <p><strong>Message:</strong></p>
-        <p style="background:#f9fafb;padding:1rem;border-radius:8px;color:#374151;border-left:4px solid #dc2626;">${message.replace(/\n/g, '<br>')}</p>
+        <p style="background:#f9fafb;padding:1rem;border-radius:8px;color:#374151;border-left:4px solid #dc2626;">${safeMessage}</p>
         <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
       </div>
       `
@@ -502,7 +637,7 @@ app.post('/api/contact', async (req, res) => {
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
         <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
         <h2 style="color:#1e3a8a;">We got your message!</h2>
-        <p style="color:#4b5563;">Hi ${name},</p>
+        <p style="color:#4b5563;">Hi ${safeName},</p>
         <p style="color:#4b5563;">Thanks for getting in touch with Events In. We've received your message and will get back to you as soon as possible.</p>
         <p style="color:#4b5563;">In the meantime, feel free to explore our <a href="https://events-in-2ff62.web.app/pricing.html" style="color:#dc2626;">pricing plans</a>.</p>
         <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
@@ -571,7 +706,7 @@ app.get('/api/cron/send-reminders', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Send reminders error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to send reminders');
   }
 });
 
@@ -683,7 +818,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Process expired error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to process expired galleries');
   }
 });
 
@@ -698,15 +833,16 @@ app.get('/api/admin/archived', async (req, res) => {
     const archived = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     res.json({ archived, total: archived.length });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('❌ Admin archived uploads error:', error);
+    sendInternalError(res, 'Unable to load archived uploads');
   }
 });
 
 // ==================== ADMIN: MAKE USER ADMIN ====================
 app.post('/api/admin/make-admin', async (req, res) => {
   try {
-    const { userId } = req.body;
-    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    const userId = normalizeDocumentId(req.body.userId);
+    if (!userId) return res.status(400).json({ error: 'Invalid user ID' });
 
     const userRef = db.collection('users').doc(userId);
     const userDoc = await userRef.get();
@@ -718,16 +854,19 @@ app.post('/api/admin/make-admin', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Make admin error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to grant administrator access');
   }
 });
 
 // ==================== ADMIN: CREATE EVENT ====================
 app.post('/api/admin/create-event', async (req, res) => {
-  const { email, password, plan, eventName } = req.body;
+  const email = normalizeEmail(req.body.email);
+  const password = normalizePassword(req.body.password);
+  const plan = normalizePlan(req.body.plan, ADMIN_PLANS);
+  const eventName = normalizeText(req.body.eventName, 120);
 
-  if (!email || !password || !plan) {
-    return res.status(400).json({ error: 'Missing required fields' });
+  if (!email || !password || !plan || eventName === null) {
+    return res.status(400).json({ error: 'Invalid event-account details' });
   }
 
   try {
@@ -761,15 +900,15 @@ app.post('/api/admin/create-event', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Admin create event error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to create event account');
   }
 });
 
 // ==================== ADMIN: REMOVE ADMIN STATUS ====================
 app.post('/api/admin/remove-admin', async (req, res) => {
   try {
-    const { userId } = req.body;
-    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    const userId = normalizeDocumentId(req.body.userId);
+    if (!userId) return res.status(400).json({ error: 'Invalid user ID' });
 
     const userRef = db.collection('users').doc(userId);
     const userDoc = await userRef.get();
@@ -780,15 +919,15 @@ app.post('/api/admin/remove-admin', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('❌ Remove admin error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to remove administrator access');
   }
 });
 
 // ==================== ADMIN: DELETE USER (COMPLETE) ====================
 app.post('/api/admin/delete-user', async (req, res) => {
   try {
-    const { userId } = req.body;
-    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    const userId = normalizeDocumentId(req.body.userId);
+    if (!userId) return res.status(400).json({ error: 'Invalid user ID' });
 
     // 1. Get user document (for logging)
     const userDoc = await db.collection('users').doc(userId).get();
@@ -826,8 +965,25 @@ app.post('/api/admin/delete-user', async (req, res) => {
     res.json({ success: true, message: 'User deleted successfully' });
   } catch (error) {
     console.error('❌ Delete user error:', error);
-    res.status(500).json({ error: error.message });
+    sendInternalError(res, 'Unable to delete user');
   }
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+
+  if (error.message === 'Origin not allowed by CORS') {
+    console.warn('⚠️ Blocked request from a disallowed CORS origin');
+    return res.status(403).json({ error: 'Origin not allowed' });
+  }
+
+  console.error('❌ Unhandled request error:', error);
+
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid request body' });
+  }
+
+  return sendInternalError(res);
 });
 
 // ==================== START SERVER ====================

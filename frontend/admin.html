@@ -1417,6 +1417,34 @@
     };
   }
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeDocumentId(value) {
+    const id = String(value || '');
+    return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : '';
+  }
+
+  function safeCssToken(value, fallback = 'free') {
+    const token = String(value || '');
+    return /^[A-Za-z0-9_-]{1,32}$/.test(token) ? token : fallback;
+  }
+
+  function safeMediaUrl(value) {
+    try {
+      const url = new URL(String(value));
+      return url.protocol === 'https:' ? escapeHtml(url.href) : '';
+    } catch {
+      return '';
+    }
+  }
+
   // ===== LOAD DATA =====
   async function loadAll() {
     await Promise.all([loadUsers(), loadUploads(), loadPayments()]);
@@ -1564,31 +1592,34 @@
     const tbody = document.getElementById('usersTable');
     if (!users.length) { tbody.innerHTML = '<tr><td colspan="7" class="loading">No users found</td></tr>'; return; }
     tbody.innerHTML = users.map(user => {
-      const plan = user.plan || 'free';
+      const planValue = user.plan || 'free';
+      const plan = escapeHtml(planValue);
+      const planClass = safeCssToken(planValue);
+      const userId = safeDocumentId(user.id);
       const created = user.createdAt ? user.createdAt.toDate().toLocaleDateString('en-ZA') : '—';
       const isAdmin = user.isAdmin === true;
       const isCurrentAdmin = user.id === currentAdminId;
 
       let actionsHtml = '';
       if (isAdmin) {
-        if (!isCurrentAdmin) {
-          actionsHtml = `<button class="remove-admin-btn" onclick="removeAdmin('${user.id}')"><i class="fas fa-user-minus"></i> Remove Admin</button>`;
+        if (!isCurrentAdmin && userId) {
+          actionsHtml = `<button class="remove-admin-btn" onclick="removeAdmin('${userId}')"><i class="fas fa-user-minus"></i> Remove Admin</button>`;
         } else {
           actionsHtml = '<span style="color:#9ca3af;">You</span>';
         }
-      } else {
-        actionsHtml = `<button class="delete-user-btn" onclick="deleteUser('${user.id}')"><i class="fas fa-trash-alt"></i> Delete User</button>`;
+      } else if (userId) {
+        actionsHtml = `<button class="delete-user-btn" onclick="deleteUser('${userId}')"><i class="fas fa-trash-alt"></i> Delete User</button>`;
       }
 
       // Also show "Make Admin" if not admin (but only for non‑admins)
-      const makeAdminHtml = !isAdmin ? `<button class="make-admin-btn" onclick="makeAdmin('${user.id}')"><i class="fas fa-user-shield"></i> Make Admin</button>` : '';
+      const makeAdminHtml = !isAdmin && userId ? `<button class="make-admin-btn" onclick="makeAdmin('${userId}')"><i class="fas fa-user-shield"></i> Make Admin</button>` : '';
 
       return `
           <tr>
-            <td>${user.email || '—'}${isCurrentAdmin ? ' (you)' : ''}</td>
-            <td><span class="badge badge-${plan}">${plan}</span></td>
-            <td>${user.photos_limit || '—'}</td>
-            <td>${user.event_name || '—'}</td>
+            <td>${escapeHtml(user.email || '—')}${isCurrentAdmin ? ' (you)' : ''}</td>
+            <td><span class="badge badge-${planClass}">${plan}</span></td>
+            <td>${escapeHtml(user.photos_limit ?? '—')}</td>
+            <td>${escapeHtml(user.event_name || '—')}</td>
             <td>${created}</td>
             <td>${isAdmin ? '<span class="badge badge-admin">Admin</span>' : '<span class="badge badge-free">User</span>'}</td>
             <td>
@@ -1610,9 +1641,10 @@
     if (!uploads.length) { tbody.innerHTML = '<tr><td colspan="6" class="loading">No uploads found</td></tr>'; return; }
     tbody.innerHTML = uploads.map(upload => {
       const isVideo = upload.type && upload.type.startsWith('video');
+      const mediaUrl = safeMediaUrl(upload.url);
       const preview = isVideo
-        ? `<video src="${upload.url}" width="52" height="52" style="border-radius:8px;object-fit:cover" muted></video>`
-        : `<img src="${upload.url}" width="52" height="52" style="border-radius:8px;object-fit:cover"/>`;
+        ? `<video src="${mediaUrl}" width="52" height="52" style="border-radius:8px;object-fit:cover" muted></video>`
+        : `<img src="${mediaUrl}" width="52" height="52" style="border-radius:8px;object-fit:cover"/>`;
       const size = upload.size ? `${(upload.size / 1024 / 1024).toFixed(1)} MB` : '—';
       const uploaded = upload.uploadedAt
         ? (upload.uploadedAt.toDate ? upload.uploadedAt.toDate().toLocaleDateString('en-ZA') : new Date(upload.uploadedAt).toLocaleDateString('en-ZA'))
@@ -1621,11 +1653,11 @@
       return `
           <tr>
             <td>${preview}</td>
-            <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${upload.name || '—'}</td>
-            <td style="font-size:0.82rem;color:#374151">${email}</td>
+            <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(upload.name || '—')}</td>
+            <td style="font-size:0.82rem;color:#374151">${escapeHtml(email)}</td>
             <td>${size}</td>
             <td>${uploaded}</td>
-            <td><a href="${upload.url}" target="_blank" style="color:var(--navy);font-size:0.82rem;font-weight:600;text-decoration:none"><i class="fas fa-external-link-alt"></i> View</a></td>
+            <td>${mediaUrl ? `<a href="${mediaUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--navy);font-size:0.82rem;font-weight:600;text-decoration:none"><i class="fas fa-external-link-alt"></i> View</a>` : '—'}</td>
           </tr>
         `;
     }).join('');
@@ -1637,13 +1669,15 @@
     tbody.innerHTML = payments.map(p => {
       const amount = p.amount ? `R${(p.amount / 100).toFixed(2)}` : '—';
       const created = p.createdAt ? p.createdAt.toDate().toLocaleDateString('en-ZA') : '—';
+      const planValue = p.plan || 'free';
+      const planClass = safeCssToken(planValue);
       return `
           <tr>
-            <td style="font-size:0.75rem;color:#9ca3af;font-family:monospace">${p.reference || '—'}</td>
-            <td>${p.email || '—'}</td>
-            <td><span class="badge badge-${p.plan || 'free'}">${p.plan || '—'}</span></td>
+            <td style="font-size:0.75rem;color:#9ca3af;font-family:monospace">${escapeHtml(p.reference || '—')}</td>
+            <td>${escapeHtml(p.email || '—')}</td>
+            <td><span class="badge badge-${planClass}">${escapeHtml(planValue)}</span></td>
             <td style="font-weight:700;color:var(--green)">${amount}</td>
-            <td><span class="badge badge-success">${p.status || 'success'}</span></td>
+            <td><span class="badge badge-success">${escapeHtml(p.status || 'success')}</span></td>
             <td>${created}</td>
           </tr>
         `;
@@ -1693,7 +1727,7 @@
       return;
     }
 
-    const uploadsByUser = {};
+    const uploadsByUser = Object.create(null);
     uploads.forEach(u => {
       if (!u.userId) return;
       if (!uploadsByUser[u.userId]) uploadsByUser[u.userId] = [];
@@ -1702,29 +1736,34 @@
 
     container.innerHTML = users.map(user => {
       const userUploads = uploadsByUser[user.id] || [];
-      const plan = user.plan || 'free';
+      const planValue = user.plan || 'free';
+      const plan = escapeHtml(planValue);
+      const planClass = safeCssToken(planValue);
+      const userId = safeDocumentId(user.id);
       const expires = user.expiresAt ? user.expiresAt.toDate().toLocaleDateString('en-ZA') : 'No expiry';
 
       const thumbsHtml = userUploads.length
         ? `<div class="folder-grid">
-            ${userUploads.map(u => `
+            ${userUploads.map(u => {
+              const mediaUrl = safeMediaUrl(u.url);
+              return `
               <div class="folder-thumb">
-                <img src="${u.url}" alt="${u.name || 'photo'}" loading="lazy"/>
-                <a href="${u.url}" target="_blank"><i class="fas fa-expand-alt"></i></a>
+                <img src="${mediaUrl}" alt="${escapeHtml(u.name || 'photo')}" loading="lazy"/>
+                ${mediaUrl ? `<a href="${mediaUrl}" target="_blank" rel="noopener noreferrer"><i class="fas fa-expand-alt"></i></a>` : ''}
               </div>
-            `).join('')}
+            `; }).join('')}
           </div>`
         : `<p style="color:#9ca3af;font-size:0.85rem;padding:0.5rem 0;">No uploads yet</p>`;
 
       return `
-        <div class="folder-item" id="folder-${user.id}">
-          <div class="folder-header" onclick="toggleFolder('${user.id}')">
+        <div class="folder-item" id="folder-${userId}">
+          <div class="folder-header" ${userId ? `onclick="toggleFolder('${userId}')"` : ''}>
             <i class="fas fa-folder folder-icon"></i>
             <div class="folder-info">
-              <div class="folder-email">${user.email || '—'}</div>
+              <div class="folder-email">${escapeHtml(user.email || '—')}</div>
               <div class="folder-meta">
-                <span class="badge badge-${plan}" style="margin-right:0.5rem">${plan}</span>
-                ${user.event_name || 'My Event'} · Expires: ${expires}
+                <span class="badge badge-${planClass}" style="margin-right:0.5rem">${plan}</span>
+                ${escapeHtml(user.event_name || 'My Event')} · Expires: ${escapeHtml(expires)}
                 ${user.archived ? '· <span style="color:var(--red);font-weight:600">Archived</span>' : ''}
               </div>
             </div>
