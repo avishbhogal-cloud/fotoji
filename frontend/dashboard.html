@@ -690,7 +690,7 @@
     </div>
     <div class="nav-right">
       <span class="nav-email" id="navEmail"></span>
-      <button class="nav-btn nav-upload-btn" onclick="window.location.href='upload.html'">+ Upload</button>
+      <button class="nav-btn nav-upload-btn" id="ownerUploadNav" onclick="window.location.href='upload.html'">+ Upload</button>
       <button class="nav-btn danger" onclick="doLogout()">Logout</button>
     </div>
   </nav>
@@ -738,12 +738,12 @@
 
     <!-- Expiry Warning Banner -->
     <div id="expiryWarning"
-      style="display:none; background:#fef3c7; border-left:4px solid #f59e0b; padding:1rem 1.2rem; margin-bottom:1.5rem; border-radius:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.8rem;">
+      style="display:none; background:#fef3c7; border-left:4px solid #f59e0b; padding:1rem 1.2rem; margin-bottom:1.5rem; border-radius:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.8rem;">
       <div style="display:flex; align-items:center; gap:0.75rem;">
         <i class="fas fa-hourglass-half" style="color:#d97706; font-size:1.2rem;"></i>
         <span style="color:#92400e; font-weight:500;">
           <strong>Your gallery expires in <span id="daysLeft">0</span> days!</strong>
-          After this date, your photos will be archived and you won't be able to access them.
+          After this date, uploads stop. Your existing media remains available to view and download.
         </span>
       </div>
       <a href="pricing.html"
@@ -770,10 +770,15 @@
       <div class="qr-info">
         <h3><i class="fas fa-qrcode" style="color:var(--navy);margin-right:0.5rem"></i>Guest Upload QR Code</h3>
         <p>Share this with your guests — they scan and upload directly!</p>
+        <p id="inviteStatus" style="font-weight:600;color:var(--navy);margin:0.4rem 0;">Loading invite status…</p>
+        <p id="inviteExpiry" style="font-size:0.8rem;color:var(--gray);margin:0.2rem 0;"></p>
         <span class="qr-link" id="uploadLink"></span>
         <div class="qr-actions">
           <button class="qr-btn primary" onclick="downloadQR()"><i class="fas fa-download"></i> Download QR</button>
           <button class="qr-btn secondary" onclick="copyLink()"><i class="fas fa-copy"></i> Copy Link</button>
+          <button class="qr-btn secondary" onclick="shareLink()"><i class="fas fa-share-alt"></i> Share</button>
+          <button class="qr-btn secondary" onclick="rotateInvite()"><i class="fas fa-sync-alt"></i> Create / Rotate</button>
+          <button class="qr-btn secondary" onclick="revokeInvite()"><i class="fas fa-ban"></i> Revoke</button>
         </div>
       </div>
     </div>
@@ -782,15 +787,17 @@
     <div class="section-header">
       <div class="section-title"><i class="fas fa-images" style="color:var(--red);margin-right:0.5rem"></i>Your Gallery
       </div>
-      <button class="nav-btn" onclick="window.location.href='upload.html'"
+      <button class="nav-btn" id="ownerUploadButton" onclick="window.location.href='upload.html'"
         style="background:var(--red);border-color:var(--red);color:white;">+ Add Photos</button>
+      <button class="nav-btn" id="downloadAllBtn" onclick="downloadAll()"
+        style="background:var(--navy);border-color:var(--navy);color:white;"><i class="fas fa-file-archive"></i> Download All</button>
     </div>
 
     <div class="gallery-grid" id="galleryGrid">
       <div class="empty-state" style="grid-column:1/-1">
         <div class="empty-icon"><i class="fas fa-camera" style="font-size:3rem;color:#d1d5db"></i></div>
-        <h3>No photos yet</h3>
-        <p>Share your QR code with guests to start collecting memories!</p>
+        <h3>Loading gallery…</h3>
+        <p>Your media will appear here.</p>
       </div>
     </div>
   </div>
@@ -823,6 +830,9 @@
     let currentUser = null;
     let userData = null;
     let uploads = [];
+    let activeInviteToken = null;
+    let stopUserListener = null;
+    let stopUploadsListener = null;
 
     function escapeHtml(value) {
       return String(value)
@@ -855,6 +865,10 @@
         document.getElementById('navEmail').textContent = user.email;
         await loadDashboard();
       } else {
+        if (stopUserListener) stopUserListener();
+        if (stopUploadsListener) stopUploadsListener();
+        stopUserListener = null;
+        stopUploadsListener = null;
         document.getElementById('loginOverlay').style.display = 'flex';
         document.getElementById('mainPage').style.display = 'none';
       }
@@ -879,32 +893,41 @@
 
     async function loadDashboard() {
       try {
-        // Load user data
-        const userDoc = await db.collection('users').doc(currentUser.uid).get();
-        if (!userDoc.exists) return;
-        userData = userDoc.data();
+        stopUserListener = db.collection('users').doc(currentUser.uid).onSnapshot(userDoc => {
+          if (!userDoc.exists) return showGalleryError('Gallery account was not found.');
+          userData = userDoc.data();
+          document.getElementById('eventNameInput').value = userData.event_name || '';
+          updateStats();
+        }, () => showGalleryError('Unable to load gallery details.'));
 
-        document.getElementById('eventNameInput').value = userData.event_name || '';
-
-        // Load uploads
-        const uploadsSnap = await db.collection('uploads')
+        stopUploadsListener = db.collection('uploads')
           .where('userId', '==', currentUser.uid)
-          .get();
+          .onSnapshot(uploadsSnap => {
+            uploads = uploadsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            uploads.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+            renderGallery();
+            if (userData) updateStats();
+          }, () => showGalleryError('Unable to load gallery media. Please refresh and try again.'));
 
-        uploads = uploadsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-
-        updateStats();
-        renderGallery();
-        await generateQR();
-
-        // Show upgrade banner if free plan and > 3 uploads
-        if (userData.plan === 'free' && uploads.length >= 3) {
-          document.getElementById('upgradeBanner').style.display = 'flex';
-        }
-
+        await loadInviteStatus();
       } catch (e) {
         console.error('Dashboard load error:', e);
+        showGalleryError('Unable to load the dashboard. Please refresh and try again.');
       }
+    }
+
+    function showGalleryError(message) {
+      const grid = document.getElementById('galleryGrid');
+      grid.replaceChildren();
+      const state = document.createElement('div');
+      state.className = 'empty-state';
+      state.style.gridColumn = '1/-1';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Gallery unavailable';
+      const detail = document.createElement('p');
+      detail.textContent = message;
+      state.append(heading, detail);
+      grid.appendChild(state);
     }
 
     function updateStats() {
@@ -921,9 +944,23 @@
         document.getElementById('statPlan').replaceChildren(planBadge);
         document.getElementById('statRemaining').textContent = remaining;
 
+        const expiryDate = userData.expiresAt ? userData.expiresAt.toDate() : null;
+        const uploadsDisabled = userData.archived === true || (expiryDate && expiryDate <= new Date());
+        document.getElementById('ownerUploadNav').disabled = uploadsDisabled;
+        document.getElementById('ownerUploadButton').disabled = uploadsDisabled;
+
         // Expiry and warning banner
+        if (userData.archived === true) {
+          document.getElementById('statExpires').textContent = 'Archived';
+          const warningBanner = document.getElementById('expiryWarning');
+          warningBanner.style.display = 'flex';
+          warningBanner.style.background = '#fee2e2';
+          warningBanner.style.borderLeftColor = '#dc2626';
+          warningBanner.querySelector('span').textContent = 'This gallery is archived. New uploads are disabled; existing media can still be viewed and downloaded.';
+          return;
+        }
         if (userData.expiresAt) {
-          const exp = userData.expiresAt.toDate();
+          const exp = expiryDate;
           const today = new Date();
           const daysLeft = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 
@@ -938,19 +975,19 @@
             warningBanner.style.background = '#fef3c7';
             warningBanner.style.borderLeftColor = '#f59e0b';
             const msgSpan = warningBanner.querySelector('span');
-            msgSpan.innerHTML = `<strong>⚠️ Your gallery expires in ${daysLeft} days!</strong> After this date, your photos will be archived and you won't be able to access them.`;
+            msgSpan.innerHTML = `<strong>⚠️ Your gallery expires in ${daysLeft} days!</strong> Uploads stop after expiry, but existing media remains available to view and download.`;
           } else if (daysLeft <= 0) {
             // Show expired message
             warningBanner.style.display = 'flex';
             warningBanner.style.background = '#fee2e2';
             warningBanner.style.borderLeftColor = '#dc2626';
             const msgSpan = warningBanner.querySelector('span');
-            msgSpan.innerHTML = `<strong>⚠️ Your gallery has expired!</strong> Your photos have been archived. Contact support for assistance.`;
+            msgSpan.innerHTML = `<strong>⚠️ Your gallery has expired.</strong> New uploads are disabled. Existing media remains available to view and download.`;
           } else {
             warningBanner.style.display = 'none';
           }
         } else {
-          document.getElementById('statExpires').textContent = userData.plan === 'free' ? 'No expiry' : '—';
+          document.getElementById('statExpires').textContent = 'Not set';
           document.getElementById('expiryWarning').style.display = 'none';
         }
       }
@@ -985,37 +1022,94 @@
       }).join('');
     }
 
-    async function getOrCreateGuestInvite() {
-      const storageKey = `guest-upload-invite:${currentUser.uid}`;
-      const existingToken = localStorage.getItem(storageKey);
-      if (existingToken) {
-        const sessionResponse = await fetch(`${BACKEND}/api/guest-upload/session`, {
-          method: 'POST',
-          headers: { 'X-Guest-Token': existingToken }
-        });
-        if (sessionResponse.ok) return existingToken;
-        localStorage.removeItem(storageKey);
-      }
+    function inviteStorageKey() {
+      return `guest-upload-invite:${currentUser.uid}`;
+    }
 
+    async function authenticatedRequest(path, options = {}) {
       const idToken = await currentUser.getIdToken();
-      const response = await fetch(`${BACKEND}/api/guest-invites`, {
-        method: 'POST',
+      return fetch(`${BACKEND}${path}`, {
+        ...options,
         headers: {
-          'Content-Type': 'application/json',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {}),
           'Authorization': `Bearer ${idToken}`
         }
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.token) {
-        throw new Error(data.error || 'Unable to create guest upload link');
-      }
-
-      localStorage.setItem(storageKey, data.token);
-      return data.token;
     }
 
-    async function generateQR() {
-      const inviteToken = await getOrCreateGuestInvite();
+    async function loadInviteStatus() {
+      const statusElement = document.getElementById('inviteStatus');
+      const expiryElement = document.getElementById('inviteExpiry');
+      try {
+        activeInviteToken = null;
+        const statusResponse = await authenticatedRequest('/api/guest-invites');
+        const status = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(status.error || 'Unable to load invite status');
+
+        const storedToken = localStorage.getItem(inviteStorageKey());
+        if (storedToken) {
+          const validation = await fetch(`${BACKEND}/api/guest-upload/session`, {
+            method: 'POST',
+            headers: { 'X-Guest-Token': storedToken }
+          });
+          if (validation.ok) activeInviteToken = storedToken;
+          else localStorage.removeItem(inviteStorageKey());
+        }
+
+        if (status.active && activeInviteToken) {
+          statusElement.textContent = 'Active guest upload link';
+          expiryElement.textContent = `Invite expires ${new Date(status.expiresAt).toLocaleString('en-ZA')}`;
+          generateQR(activeInviteToken);
+        } else if (status.active) {
+          statusElement.textContent = 'An active invite exists, but its token is not available in this browser.';
+          expiryElement.textContent = 'Rotate the invite to generate a new shareable QR code.';
+          clearQR();
+        } else {
+          statusElement.textContent = 'No active guest upload link';
+          expiryElement.textContent = 'Create an invite to begin accepting guest uploads.';
+          clearQR();
+        }
+      } catch (error) {
+        statusElement.textContent = 'Invite status unavailable';
+        expiryElement.textContent = error.message;
+        clearQR();
+      }
+    }
+
+    async function rotateInvite() {
+      if (!confirm('Create a new invite and revoke every current guest upload link?')) return;
+      try {
+        const response = await authenticatedRequest('/api/guest-invites', { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.token) throw new Error(data.error || 'Unable to rotate invite');
+        activeInviteToken = data.token;
+        localStorage.setItem(inviteStorageKey(), data.token);
+        await loadInviteStatus();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    async function revokeInvite() {
+      if (!confirm('Revoke the active guest upload link immediately?')) return;
+      try {
+        const response = await authenticatedRequest('/api/guest-invites', {
+          method: 'DELETE',
+          body: JSON.stringify({})
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Unable to revoke invite');
+        activeInviteToken = null;
+        localStorage.removeItem(inviteStorageKey());
+        await loadInviteStatus();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    function generateQR(inviteToken) {
+      if (!inviteToken) return clearQR();
       const uploadUrl = `${window.location.origin}/upload.html?invite=${encodeURIComponent(inviteToken)}`;
       document.getElementById('uploadLink').textContent = uploadUrl;
 
@@ -1031,6 +1125,11 @@
       });
     }
 
+    function clearQR() {
+      document.getElementById('qrCanvas').replaceChildren();
+      document.getElementById('uploadLink').textContent = '';
+    }
+
     function downloadQR() {
       const img = document.querySelector('#qrCanvas img');
       if (img) {
@@ -1041,10 +1140,18 @@
       }
     }
 
-    function copyLink() {
+    async function copyLink() {
       const link = document.getElementById('uploadLink').textContent;
-      navigator.clipboard.writeText(link);
+      if (!link) return alert('Create or rotate an invite first.');
+      await navigator.clipboard.writeText(link);
       alert('Link copied!');
+    }
+
+    async function shareLink() {
+      const link = document.getElementById('uploadLink').textContent;
+      if (!link) return alert('Create or rotate an invite first.');
+      if (navigator.share) await navigator.share({ title: 'Guest upload link', url: link });
+      else await copyLink();
     }
 
     async function saveEventName() {
@@ -1054,8 +1161,6 @@
         await db.collection('users').doc(currentUser.uid).update({ event_name: name });
         document.getElementById('eventSaveMsg').style.display = 'block';
         setTimeout(() => document.getElementById('eventSaveMsg').style.display = 'none', 3000);
-        userData.event_name = name;
-        await generateQR();
       } catch (e) {
         alert('Failed to save: ' + e.message);
       }
@@ -1087,6 +1192,29 @@ async function deleteUpload(uploadId) {
     alert('Delete failed: ' + e.message);
   }
 }
+
+    async function downloadAll() {
+      const button = document.getElementById('downloadAllBtn');
+      button.disabled = true;
+      try {
+        const response = await authenticatedRequest('/api/gallery/download');
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || 'Unable to download gallery');
+        }
+        const archiveBlob = await response.blob();
+        const objectUrl = URL.createObjectURL(archiveBlob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = 'events-in-gallery.zip';
+        link.click();
+        URL.revokeObjectURL(objectUrl);
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
 
     function openLightbox(index) {
       const upload = uploads[index];

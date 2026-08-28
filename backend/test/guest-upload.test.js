@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { beforeEach, test } = require('node:test');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const Module = require('node:module');
 const supertest = require('supertest');
 
@@ -302,6 +304,33 @@ test('upload finalization rejects public ID substitution', async () => {
     });
   assert.equal(response.status, 400);
   assert.equal(state.uploads.size, 0);
+  assert.deepEqual(state.destroyed, []);
+});
+
+test('failed finalization cleans up only the reserved Cloudinary asset', async () => {
+  addInvite();
+  const authorization = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  const expectedPublicId = `events-in/owner-1/${authorization.body.public_id}`;
+  state.resources.set(expectedPublicId, {
+    public_id: expectedPublicId,
+    secure_url: `https://res.cloudinary.com/test/image/upload/${expectedPublicId}.svg`,
+    bytes: 1024,
+    resource_type: 'image',
+    format: 'svg'
+  });
+
+  const response = await supertest(app)
+    .post('/api/save-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({ reservationId: authorization.body.reservationId, publicId: expectedPublicId });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(state.destroyed, [expectedPublicId]);
+  assert.equal(state.pending_uploads.get(authorization.body.reservationId).status, 'failed');
+  assert.equal(state.users.get('owner-1').pending_upload_count, 0);
 });
 
 test('guest cannot delete gallery uploads', async () => {
@@ -382,4 +411,146 @@ test('oversized upload is rejected', async () => {
     .set('X-Guest-Token', guestToken)
     .send(validFile({ fileSize: 50 * 1024 * 1024 + 1 }));
   assert.equal(response.status, 400);
+});
+
+test('invite create, rotate, status and revoke lifecycle never exposes hashes', async () => {
+  const firstCreate = await supertest(app)
+    .post('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({});
+  assert.equal(firstCreate.status, 201);
+  assert.match(firstCreate.body.token, /^[A-Za-z0-9_-]{43}$/);
+
+  const firstHash = crypto.createHash('sha256').update(firstCreate.body.token).digest('hex');
+  assert.equal(state.guest_upload_invites.get(firstHash).token, undefined);
+
+  const secondCreate = await supertest(app)
+    .post('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({});
+  assert.equal(secondCreate.status, 201);
+  assert.notEqual(secondCreate.body.token, firstCreate.body.token);
+  assert.equal(state.guest_upload_invites.get(firstHash).revoked, true);
+
+  const revokedTokenUse = await supertest(app)
+    .post('/api/guest-upload/session')
+    .set('X-Guest-Token', firstCreate.body.token)
+    .send({});
+  assert.equal(revokedTokenUse.status, 401);
+
+  const status = await supertest(app)
+    .get('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token');
+  assert.equal(status.status, 200);
+  assert.equal(status.body.active, true);
+  assert.equal(status.body.token, undefined);
+  assert.equal(status.body.tokenHash, undefined);
+
+  const revoke = await supertest(app)
+    .delete('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({});
+  assert.equal(revoke.status, 200);
+  assert.equal(revoke.body.revoked, 1);
+
+  const latestTokenUse = await supertest(app)
+    .post('/api/guest-upload/session')
+    .set('X-Guest-Token', secondCreate.body.token)
+    .send({});
+  assert.equal(latestTokenUse.status, 401);
+});
+
+test('expired reservation cleanup releases quota during session access', async () => {
+  addInvite();
+  state.users.get('owner-1').pending_upload_count = 2;
+  state.pending_uploads.set('expired-one', {
+    ownerId: 'owner-1',
+    status: 'pending',
+    expiresAt: new Date(Date.now() - 60_000)
+  });
+  state.pending_uploads.set('active-one', {
+    ownerId: 'owner-1',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000)
+  });
+
+  const response = await supertest(app)
+    .post('/api/guest-upload/session')
+    .set('X-Guest-Token', guestToken)
+    .send({});
+  assert.equal(response.status, 200);
+  assert.equal(state.pending_uploads.get('expired-one').status, 'expired');
+  assert.equal(state.pending_uploads.get('active-one').status, 'pending');
+  assert.equal(state.users.get('owner-1').pending_upload_count, 1);
+});
+
+test('gallery archive requires owner authentication and streams verified owner media', async () => {
+  const publicId = 'events-in/owner-1/archive-photo';
+  state.uploads.set('archive-upload', {
+    userId: 'owner-1',
+    publicId,
+    name: 'guest photo.jpg',
+    type: 'image/jpeg'
+  });
+  state.resources.set(publicId, {
+    public_id: publicId,
+    secure_url: 'https://res.cloudinary.com/test/image/upload/archive-photo.jpg',
+    bytes: 4,
+    resource_type: 'image',
+    format: 'jpg'
+  });
+
+  const unauthenticated = await supertest(app).get('/api/gallery/download');
+  assert.equal(unauthenticated.status, 401);
+  const guest = await supertest(app)
+    .get('/api/gallery/download')
+    .set('X-Guest-Token', guestToken);
+  assert.equal(guest.status, 401);
+
+  const originalFetch = global.fetch;
+  global.fetch = async url => {
+    assert.equal(url, state.resources.get(publicId).secure_url);
+    return new Response(Buffer.from('jpeg'), { status: 200 });
+  };
+  try {
+    const owner = await supertest(app)
+      .get('/api/gallery/download')
+      .set('Authorization', 'Bearer owner-token')
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+    assert.equal(owner.status, 200);
+    assert.match(owner.headers['content-type'], /application\/zip/);
+    assert.equal(owner.body.subarray(0, 2).toString(), 'PK');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('dashboard uses real-time owner and upload listeners', () => {
+  const dashboard = fs.readFileSync(path.join(__dirname, '../../frontend/dashboard.html'), 'utf8');
+  assert.match(dashboard, /collection\('users'\).*onSnapshot/s);
+  assert.match(dashboard, /collection\('uploads'\).*onSnapshot/s);
+  assert.match(dashboard, /api\/gallery\/download/);
+});
+
+test('new free galleries receive the shared 30-day lifecycle window', async () => {
+  const before = Date.now();
+  const response = await supertest(app)
+    .post('/api/register')
+    .send({
+      email: 'new-owner@example.com',
+      password: 'secure-password',
+      plan: 'free',
+      eventName: 'Free Event'
+    });
+  assert.equal(response.status, 200);
+  const created = state.users.get('created-user');
+  assert.equal(created.plan, 'free');
+  const duration = created.expiresAt.getTime() - before;
+  assert.ok(duration >= 30 * 24 * 60 * 60 * 1000 - 1000);
+  assert.ok(duration <= 30 * 24 * 60 * 60 * 1000 + 1000);
 });
