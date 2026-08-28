@@ -895,7 +895,7 @@
 
         updateStats();
         renderGallery();
-        generateQR();
+        await generateQR();
 
         // Show upgrade banner if free plan and > 3 uploads
         if (userData.plan === 'free' && uploads.length >= 3) {
@@ -985,8 +985,38 @@
       }).join('');
     }
 
-    function generateQR() {
-      const uploadUrl = `${window.location.origin}/upload.html?uid=${currentUser.uid}&event=${encodeURIComponent(userData.event_name || 'My Event')}`;
+    async function getOrCreateGuestInvite() {
+      const storageKey = `guest-upload-invite:${currentUser.uid}`;
+      const existingToken = localStorage.getItem(storageKey);
+      if (existingToken) {
+        const sessionResponse = await fetch(`${BACKEND}/api/guest-upload/session`, {
+          method: 'POST',
+          headers: { 'X-Guest-Token': existingToken }
+        });
+        if (sessionResponse.ok) return existingToken;
+        localStorage.removeItem(storageKey);
+      }
+
+      const idToken = await currentUser.getIdToken();
+      const response = await fetch(`${BACKEND}/api/guest-invites`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token) {
+        throw new Error(data.error || 'Unable to create guest upload link');
+      }
+
+      localStorage.setItem(storageKey, data.token);
+      return data.token;
+    }
+
+    async function generateQR() {
+      const inviteToken = await getOrCreateGuestInvite();
+      const uploadUrl = `${window.location.origin}/upload.html?invite=${encodeURIComponent(inviteToken)}`;
       document.getElementById('uploadLink').textContent = uploadUrl;
 
       const container = document.getElementById('qrCanvas');
@@ -1025,7 +1055,7 @@
         document.getElementById('eventSaveMsg').style.display = 'block';
         setTimeout(() => document.getElementById('eventSaveMsg').style.display = 'none', 3000);
         userData.event_name = name;
-        generateQR();
+        await generateQR();
       } catch (e) {
         alert('Failed to save: ' + e.message);
       }

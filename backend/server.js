@@ -52,7 +52,7 @@ app.use(cors({
     return callback(new Error('Origin not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret', 'X-Guest-Token'],
   maxAge: 86400
 }));
 app.use(express.json({ limit: '100kb' }));
@@ -97,6 +97,21 @@ const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const PAYMENT_ID_PATTERN = /^[A-Za-z0-9@._+-]{1,200}$/;
+const INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const ALLOWED_UPLOAD_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif'
+]);
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const UPLOAD_RESERVATION_MINUTES = 15;
+const GUEST_INVITE_TTL_HOURS = Math.max(
+  1,
+  Math.min(parseInt(process.env.GUEST_INVITE_TTL_HOURS || '720', 10) || 720, 720)
+);
 
 function normalizeEmail(value) {
   if (typeof value !== 'string') return null;
@@ -129,6 +144,87 @@ function normalizePaymentId(value) {
   if (typeof value !== 'string') return null;
   const id = value.trim();
   return PAYMENT_ID_PATTERN.test(id) ? id : null;
+}
+
+function normalizeInviteToken(value) {
+  if (typeof value !== 'string') return null;
+  const token = value.trim();
+  return INVITE_TOKEN_PATTERN.test(token) ? token : null;
+}
+
+function normalizeFileSize(value) {
+  return Number.isSafeInteger(value) && value > 0 && value <= MAX_UPLOAD_BYTES ? value : null;
+}
+
+function normalizeFileType(value) {
+  if (typeof value !== 'string') return null;
+  const fileType = value.trim().toLowerCase();
+  return ALLOWED_UPLOAD_TYPES.has(fileType) ? fileType : null;
+}
+
+function toDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value.toDate === 'function') return value.toDate();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function hashInviteToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function galleryUnavailableReason(userData, now = new Date()) {
+  if (userData.archived === true) return 'Gallery is archived';
+  const expiresAt = toDate(userData.expiresAt);
+  if (expiresAt && expiresAt <= now) return 'Gallery has expired';
+  return null;
+}
+
+function inviteExpiryFor(userData, now = new Date()) {
+  const tokenExpiry = new Date(now.getTime() + GUEST_INVITE_TTL_HOURS * 60 * 60 * 1000);
+  const galleryExpiry = toDate(userData.expiresAt);
+  return galleryExpiry && galleryExpiry < tokenExpiry ? galleryExpiry : tokenExpiry;
+}
+
+async function releaseExpiredReservations(ownerId, now = new Date()) {
+  const snapshot = await db.collection('pending_uploads').where('ownerId', '==', ownerId).get();
+  const expiredRefs = snapshot.docs
+    .filter(doc => {
+      const expiresAt = toDate(doc.data().expiresAt);
+      return doc.data().status === 'pending' && expiresAt && expiresAt <= now;
+    })
+    .map(doc => doc.ref);
+  if (expiredRefs.length === 0) return;
+
+  const userRef = db.collection('users').doc(ownerId);
+  await db.runTransaction(async transaction => {
+    const userDoc = await transaction.get(userRef);
+    if (!userDoc.exists) return;
+
+    let released = 0;
+    for (const ref of expiredRefs) {
+      const reservationDoc = await transaction.get(ref);
+      const expiresAt = reservationDoc.exists ? toDate(reservationDoc.data().expiresAt) : null;
+      if (
+        reservationDoc.exists &&
+        reservationDoc.data().status === 'pending' &&
+        expiresAt &&
+        expiresAt <= now
+      ) {
+        transaction.update(ref, {
+          status: 'expired',
+          expiredAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        released++;
+      }
+    }
+
+    if (released > 0) {
+      const pendingCount = Math.max(0, Number(userDoc.data().pending_upload_count) || 0);
+      transaction.update(userRef, { pending_upload_count: Math.max(0, pendingCount - released) });
+    }
+  });
 }
 
 function normalizePassword(value) {
@@ -199,46 +295,215 @@ async function requireAdmin(req, res, next) {
   }
 }
 
+async function requireUploadPrincipal(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      const idToken = authHeader.substring(7).trim();
+      if (!idToken) return res.status(401).json({ error: 'Upload authorization required' });
+
+      const decodedToken = await admin.auth().verifyIdToken(idToken);
+      req.uploadPrincipal = {
+        type: 'owner',
+        ownerId: decodedToken.uid,
+        galleryId: decodedToken.uid
+      };
+      return next();
+    }
+
+    const token = normalizeInviteToken(req.headers['x-guest-token']);
+    if (!token) return res.status(401).json({ error: 'Valid guest upload link required' });
+
+    const tokenHash = hashInviteToken(token);
+    const inviteDoc = await db.collection('guest_upload_invites').doc(tokenHash).get();
+    if (!inviteDoc.exists) return res.status(401).json({ error: 'Invalid guest upload link' });
+
+    const invite = inviteDoc.data();
+    if (invite.revokedAt || invite.revoked === true) {
+      return res.status(401).json({ error: 'Guest upload link has been revoked' });
+    }
+
+    const expiresAt = toDate(invite.expiresAt);
+    if (!expiresAt || expiresAt <= new Date()) {
+      return res.status(401).json({ error: 'Guest upload link has expired' });
+    }
+
+    if (!normalizeDocumentId(invite.ownerId) || invite.galleryId !== invite.ownerId) {
+      return res.status(401).json({ error: 'Invalid guest upload link' });
+    }
+
+    req.uploadPrincipal = {
+      type: 'guest',
+      ownerId: invite.ownerId,
+      galleryId: invite.galleryId,
+      inviteHash: tokenHash,
+      inviteExpiresAt: expiresAt
+    };
+    return next();
+  } catch (error) {
+    console.error('❌ Upload authorization error:', error.message);
+    return res.status(401).json({ error: 'Invalid or expired upload authorization' });
+  }
+}
+
 // ==================== HEALTH CHECK ====================
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// ==================== CLOUDINARY SIGNED UPLOAD ====================
-// Frontend calls this to get a signed upload signature — no API secret exposed
-app.post('/api/sign-upload', requireAuth, async (req, res) => {
+// ==================== GUEST UPLOAD INVITES ====================
+app.post('/api/guest-invites', requireAuth, async (req, res) => {
   try {
-    const userId = req.user.uid;
-
-    // Check user exists and has upload quota
-    const userDoc = await db.collection('users').doc(userId).get();
-    if (!userDoc.exists) {
-      return res.status(404).json({ error: 'User not found' });
-    }
+    const ownerId = req.user.uid;
+    const userDoc = await db.collection('users').doc(ownerId).get();
+    if (!userDoc.exists) return res.status(404).json({ error: 'User not found' });
 
     const userData = userDoc.data();
-    const photosLimit = userData.photos_limit;
+    const unavailable = galleryUnavailableReason(userData);
+    if (unavailable) return res.status(403).json({ error: unavailable });
 
-    // Count existing uploads
-    const uploadsSnap = await db.collection('uploads')
-      .where('userId', '==', userId)
-      .get();
-
-    const uploadCount = uploadsSnap.size;
-
-    if (photosLimit !== 'unlimited' && uploadCount >= photosLimit) {
-      return res.status(403).json({ error: `Upload limit reached (${photosLimit} photos)` });
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashInviteToken(token);
+    const expiresAt = inviteExpiryFor(userData);
+    if (expiresAt <= new Date()) {
+      return res.status(403).json({ error: 'Gallery has expired' });
     }
 
-    // Generate Cloudinary signature
-    const timestamp = Math.round(new Date().getTime() / 1000);
-    const folder = `events-in/${userId}`;
+    await db.collection('guest_upload_invites').doc(tokenHash).set({
+      ownerId,
+      galleryId: ownerId,
+      eventName: userData.event_name || 'My Event',
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+      revoked: false,
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    });
 
+    res.status(201).json({
+      token,
+      galleryId: ownerId,
+      eventName: userData.event_name || 'My Event',
+      expiresAt: expiresAt.toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Create guest invite error:', error);
+    sendInternalError(res, 'Unable to create guest upload link');
+  }
+});
+
+app.delete('/api/guest-invites', requireAuth, async (req, res) => {
+  try {
+    const token = normalizeInviteToken(req.body.token);
+    if (!token) return res.status(400).json({ error: 'Invalid guest invite token' });
+
+    const inviteRef = db.collection('guest_upload_invites').doc(hashInviteToken(token));
+    const inviteDoc = await inviteRef.get();
+    if (!inviteDoc.exists || inviteDoc.data().ownerId !== req.user.uid) {
+      return res.status(404).json({ error: 'Guest upload link not found' });
+    }
+
+    await inviteRef.update({
+      revoked: true,
+      revokedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    res.json({ success: true });
+  } catch (error) {
+    console.error('❌ Revoke guest invite error:', error);
+    sendInternalError(res, 'Unable to revoke guest upload link');
+  }
+});
+
+app.post('/api/guest-upload/session', requireUploadPrincipal, async (req, res) => {
+  try {
+    const { ownerId, galleryId, type } = req.uploadPrincipal;
+    const userDoc = await db.collection('users').doc(ownerId).get();
+    if (!userDoc.exists) return res.status(404).json({ error: 'Gallery not found' });
+
+    const userData = userDoc.data();
+    const unavailable = galleryUnavailableReason(userData);
+    if (unavailable) return res.status(403).json({ error: unavailable });
+
+    const uploadsSnap = await db.collection('uploads').where('userId', '==', ownerId).get();
+    res.json({
+      authorized: true,
+      principalType: type,
+      galleryId,
+      eventName: userData.event_name || 'My Event',
+      uploadsUsed: uploadsSnap.size,
+      photosLimit: userData.photos_limit
+    });
+  } catch (error) {
+    console.error('❌ Guest upload session error:', error);
+    sendInternalError(res, 'Unable to load guest upload session');
+  }
+});
+
+// ==================== CLOUDINARY SIGNED UPLOAD ====================
+// Authenticated owners and authorized guests receive a one-file, short-lived reservation.
+app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
+  try {
+    const fileType = normalizeFileType(req.body.fileType);
+    const fileSize = normalizeFileSize(req.body.fileSize);
+    const fileName = normalizeText(req.body.fileName, 255, { required: true });
+    if (!fileType) return res.status(400).json({ error: 'File type is not allowed' });
+    if (!fileSize) return res.status(400).json({ error: 'File size is invalid or exceeds 50MB' });
+    if (!fileName) return res.status(400).json({ error: 'Invalid file name' });
+
+    const { ownerId, galleryId, type, inviteHash } = req.uploadPrincipal;
+    await releaseExpiredReservations(ownerId);
+    const uploadsSnap = await db.collection('uploads').where('userId', '==', ownerId).get();
+    const reservationId = crypto.randomBytes(18).toString('base64url');
+    const folder = `events-in/${ownerId}`;
+    const expectedPublicId = `${folder}/${reservationId}`;
+    const reservationRef = db.collection('pending_uploads').doc(reservationId);
+    const userRef = db.collection('users').doc(ownerId);
+    const reservationExpiresAt = new Date(Date.now() + UPLOAD_RESERVATION_MINUTES * 60 * 1000);
+
+    await db.runTransaction(async transaction => {
+      const userDoc = await transaction.get(userRef);
+      if (!userDoc.exists) {
+        const error = new Error('Gallery not found');
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const userData = userDoc.data();
+      const unavailable = galleryUnavailableReason(userData);
+      if (unavailable) {
+        const error = new Error(unavailable);
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const pendingCount = Math.max(0, Number(userData.pending_upload_count) || 0);
+      const photosLimit = userData.photos_limit;
+      if (photosLimit !== 'unlimited' && uploadsSnap.size + pendingCount >= photosLimit) {
+        const error = new Error(`Upload limit reached (${photosLimit} photos)`);
+        error.statusCode = 403;
+        throw error;
+      }
+
+      transaction.set(reservationRef, {
+        ownerId,
+        galleryId,
+        principalType: type,
+        inviteHash: inviteHash || null,
+        expectedPublicId,
+        fileName,
+        fileType,
+        fileSize,
+        status: 'pending',
+        expiresAt: admin.firestore.Timestamp.fromDate(reservationExpiresAt),
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      transaction.update(userRef, { pending_upload_count: pendingCount + 1 });
+    });
+
+    const timestamp = Math.round(new Date().getTime() / 1000);
     const paramsToSign = {
       timestamp,
-      folder
+      folder,
+      public_id: reservationId
     };
-
     const signature = cloudinary.utils.api_sign_request(
       paramsToSign,
       process.env.CLOUDINARY_API_SECRET
@@ -248,43 +513,126 @@ app.post('/api/sign-upload', requireAuth, async (req, res) => {
       signature,
       timestamp,
       folder,
+      public_id: reservationId,
+      reservationId,
+      expiresAt: reservationExpiresAt.toISOString(),
       cloud_name: cloudinary.config().cloud_name,
       api_key: cloudinary.config().api_key
     });
-
   } catch (error) {
     console.error('❌ Sign upload error:', error);
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
     sendInternalError(res, 'Unable to authorize upload');
   }
 });
 
-// ==================== SAVE UPLOAD RECORD ====================
-// Called after successful Cloudinary upload to save metadata in Firestore
-app.post('/api/save-upload', requireAuth, async (req, res) => {
-  try {
-    const { url, publicId, fileName, fileSize, fileType } = req.body;
-    const userId = req.user.uid;
+function principalMatchesReservation(principal, reservation) {
+  if (reservation.ownerId !== principal.ownerId || reservation.galleryId !== principal.galleryId) return false;
+  if (reservation.principalType === 'owner') return principal.type === 'owner';
+  return principal.type === 'guest' && reservation.inviteHash === principal.inviteHash;
+}
 
-    if (!url || !publicId) {
-      return res.status(400).json({ error: 'Missing required fields' });
+function cloudinaryTypeMatches(fileType, resource) {
+  const format = String(resource.format || '').toLowerCase();
+  const expectedFormats = {
+    'image/jpeg': new Set(['jpg', 'jpeg']),
+    'image/png': new Set(['png']),
+    'image/webp': new Set(['webp']),
+    'image/gif': new Set(['gif']),
+    'image/heic': new Set(['heic']),
+    'image/heif': new Set(['heif'])
+  };
+  return resource.resource_type === 'image' && expectedFormats[fileType]?.has(format) === true;
+}
+
+// ==================== SAVE UPLOAD RECORD ====================
+// Finalization trusts Cloudinary's server-side asset record, not browser-supplied metadata.
+app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
+  try {
+    const reservationId = normalizeDocumentId(req.body.reservationId);
+    const publicId = normalizeText(req.body.publicId, 300, { required: true });
+    if (!reservationId || !publicId) {
+      return res.status(400).json({ error: 'Invalid upload finalization details' });
     }
 
-    const uploadRef = await db.collection('uploads').add({
-      userId,
-      url,
-      publicId,
-      name: fileName || 'photo',
-      type: fileType || 'image',
-      size: fileSize || 0,
-      source: 'cloudinary',
-      uploadedAt: admin.firestore.FieldValue.serverTimestamp(),
-      timestamp: Date.now()
+    const reservationRef = db.collection('pending_uploads').doc(reservationId);
+    const reservationDoc = await reservationRef.get();
+    if (!reservationDoc.exists) return res.status(404).json({ error: 'Upload reservation not found' });
+
+    const reservation = reservationDoc.data();
+    if (!principalMatchesReservation(req.uploadPrincipal, reservation)) {
+      return res.status(403).json({ error: 'Upload reservation does not belong to this gallery' });
+    }
+    if (reservation.status !== 'pending') {
+      return res.status(409).json({ error: 'Upload reservation has already been used' });
+    }
+    const reservationExpiry = toDate(reservation.expiresAt);
+    if (!reservationExpiry || reservationExpiry <= new Date()) {
+      return res.status(410).json({ error: 'Upload reservation has expired' });
+    }
+    if (publicId !== reservation.expectedPublicId) {
+      return res.status(400).json({ error: 'Cloudinary asset does not match upload reservation' });
+    }
+
+    const resource = await cloudinary.api.resource(publicId, { resource_type: 'image' });
+    if (
+      resource.public_id !== reservation.expectedPublicId ||
+      typeof resource.secure_url !== 'string' ||
+      !resource.secure_url.startsWith('https://') ||
+      !Number.isSafeInteger(resource.bytes) ||
+      resource.bytes <= 0 ||
+      resource.bytes > MAX_UPLOAD_BYTES ||
+      !cloudinaryTypeMatches(reservation.fileType, resource)
+    ) {
+      return res.status(400).json({ error: 'Cloudinary asset failed upload verification' });
+    }
+
+    const uploadId = crypto.randomBytes(18).toString('base64url');
+    const uploadRef = db.collection('uploads').doc(uploadId);
+    const userRef = db.collection('users').doc(reservation.ownerId);
+
+    await db.runTransaction(async transaction => {
+      const [freshReservation, userDoc] = await Promise.all([
+        transaction.get(reservationRef),
+        transaction.get(userRef)
+      ]);
+      if (!freshReservation.exists || freshReservation.data().status !== 'pending') {
+        const error = new Error('Upload reservation has already been used');
+        error.statusCode = 409;
+        throw error;
+      }
+      if (!userDoc.exists || galleryUnavailableReason(userDoc.data())) {
+        const error = new Error('Gallery is no longer accepting uploads');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const pendingCount = Math.max(0, Number(userDoc.data().pending_upload_count) || 0);
+      transaction.set(uploadRef, {
+        userId: reservation.ownerId,
+        galleryId: reservation.galleryId,
+        url: resource.secure_url,
+        publicId: resource.public_id,
+        name: reservation.fileName,
+        type: reservation.fileType,
+        size: resource.bytes,
+        source: 'cloudinary',
+        uploadedBy: reservation.principalType,
+        uploadedAt: admin.firestore.FieldValue.serverTimestamp(),
+        timestamp: Date.now()
+      });
+      transaction.update(reservationRef, {
+        status: 'committed',
+        uploadId,
+        committedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      transaction.update(userRef, { pending_upload_count: Math.max(0, pendingCount - 1) });
     });
 
-    res.json({ success: true, uploadId: uploadRef.id });
-
+    res.json({ success: true, uploadId });
   } catch (error) {
     console.error('❌ Save upload error:', error);
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
     sendInternalError(res, 'Unable to save upload');
   }
 });

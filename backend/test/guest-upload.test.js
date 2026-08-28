@@ -1,0 +1,385 @@
+const assert = require('node:assert/strict');
+const { beforeEach, test } = require('node:test');
+const crypto = require('node:crypto');
+const Module = require('node:module');
+const supertest = require('supertest');
+
+process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
+
+const state = {
+  tokens: new Map(),
+  users: new Map(),
+  uploads: new Map(),
+  pending_uploads: new Map(),
+  guest_upload_invites: new Map(),
+  payments: new Map(),
+  pending_payments: new Map(),
+  resources: new Map(),
+  destroyed: []
+};
+
+let generatedId = 0;
+
+function ref(collectionName, id) {
+  return {
+    collectionName,
+    id,
+    async get() {
+      return snapshot(collectionName, id);
+    },
+    async set(value, options) {
+      const current = state[collectionName].get(id) || {};
+      state[collectionName].set(id, options?.merge ? { ...current, ...value } : value);
+    },
+    async update(value) {
+      state[collectionName].set(id, { ...state[collectionName].get(id), ...value });
+    },
+    async delete() {
+      state[collectionName].delete(id);
+    }
+  };
+}
+
+function snapshot(collectionName, id) {
+  const value = state[collectionName].get(id);
+  return {
+    id,
+    exists: value !== undefined,
+    data: () => value,
+    ref: ref(collectionName, id)
+  };
+}
+
+function query(collectionName, filters = []) {
+  return {
+    where(field, operator, expected) {
+      assert.equal(operator, '==');
+      return query(collectionName, [...filters, { field, expected }]);
+    },
+    orderBy() {
+      return this;
+    },
+    async get() {
+      const docs = [...state[collectionName].entries()]
+        .filter(([, value]) => filters.every(filter => value[filter.field] === filter.expected))
+        .map(([id]) => snapshot(collectionName, id));
+      return { docs, size: docs.length };
+    }
+  };
+}
+
+function collection(collectionName) {
+  return {
+    doc(id = `generated_${++generatedId}`) {
+      return ref(collectionName, id);
+    },
+    async add(value) {
+      const documentRef = ref(collectionName, `generated_${++generatedId}`);
+      await documentRef.set(value);
+      return documentRef;
+    },
+    where(field, operator, expected) {
+      return query(collectionName).where(field, operator, expected);
+    },
+    orderBy() {
+      return query(collectionName);
+    }
+  };
+}
+
+const db = {
+  collection,
+  async runTransaction(callback) {
+    const transaction = {
+      get: documentRef => documentRef.get(),
+      set: (documentRef, value) => documentRef.set(value),
+      update: (documentRef, value) => documentRef.update(value)
+    };
+    return callback(transaction);
+  }
+};
+
+const authApi = {
+  async verifyIdToken(token) {
+    const user = state.tokens.get(token);
+    if (!user) throw new Error('invalid token');
+    return user;
+  },
+  async getUserByEmail() {
+    const error = new Error('not found');
+    error.code = 'auth/user-not-found';
+    throw error;
+  },
+  async createUser() {
+    return { uid: 'created-user' };
+  },
+  async deleteUser() {}
+};
+
+const firestore = Object.assign(() => db, {
+  FieldValue: { serverTimestamp: () => new Date() },
+  Timestamp: { fromDate: date => date }
+});
+const firebaseAdmin = {
+  initializeApp() {},
+  credential: { cert: value => value },
+  firestore,
+  auth: () => authApi
+};
+
+let cloudinaryConfig = {};
+const cloudinary = {
+  config(value) {
+    if (value) cloudinaryConfig = value;
+    return cloudinaryConfig;
+  },
+  utils: { api_sign_request: () => 'signed-upload' },
+  api: {
+    async resource(publicId) {
+      const resource = state.resources.get(publicId);
+      if (!resource) throw new Error('resource not found');
+      return resource;
+    }
+  },
+  uploader: {
+    async destroy(publicId) {
+      state.destroyed.push(publicId);
+      return { result: 'ok' };
+    },
+    async rename() {}
+  }
+};
+
+const originalLoad = Module._load;
+Module._load = function mockLoad(request, parent, isMain) {
+  if (request === 'firebase-admin') return firebaseAdmin;
+  if (request === 'cloudinary') return { v2: cloudinary };
+  if (request === 'nodemailer') {
+    return { createTransport: () => ({ sendMail: async () => ({}) }) };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
+const app = require('../server');
+Module._load = originalLoad;
+
+const guestToken = 'a'.repeat(43);
+const guestHash = crypto.createHash('sha256').update(guestToken).digest('hex');
+
+function addInvite(overrides = {}) {
+  state.guest_upload_invites.set(guestHash, {
+    ownerId: 'owner-1',
+    galleryId: 'owner-1',
+    eventName: 'Test Event',
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    revoked: false,
+    ...overrides
+  });
+}
+
+function validFile(overrides = {}) {
+  return {
+    fileName: 'photo.jpg',
+    fileType: 'image/jpeg',
+    fileSize: 1024,
+    ...overrides
+  };
+}
+
+beforeEach(() => {
+  for (const value of Object.values(state)) {
+    if (value instanceof Map) value.clear();
+    if (Array.isArray(value)) value.length = 0;
+  }
+  generatedId = 0;
+  state.users.set('owner-1', {
+    email: 'owner@example.com',
+    event_name: 'Test Event',
+    photos_limit: 5,
+    pending_upload_count: 0,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    archived: false
+  });
+  state.tokens.set('owner-token', { uid: 'owner-1', email: 'owner@example.com' });
+});
+
+test('valid guest token can request and finalize an authorized upload', async () => {
+  addInvite();
+  const authorization = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+
+  assert.equal(authorization.status, 200);
+  assert.equal(authorization.body.folder, 'events-in/owner-1');
+  assert.ok(authorization.body.reservationId);
+
+  const publicId = `events-in/owner-1/${authorization.body.public_id}`;
+  state.resources.set(publicId, {
+    public_id: publicId,
+    secure_url: `https://res.cloudinary.com/test/image/upload/${publicId}.jpg`,
+    bytes: 1024,
+    resource_type: 'image',
+    format: 'jpg'
+  });
+
+  const finalization = await supertest(app)
+    .post('/api/save-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({ reservationId: authorization.body.reservationId, publicId });
+
+  assert.equal(finalization.status, 200);
+  const savedUpload = state.uploads.get(finalization.body.uploadId);
+  assert.equal(savedUpload.userId, 'owner-1');
+  assert.equal(savedUpload.uploadedBy, 'guest');
+
+  const reused = await supertest(app)
+    .post('/api/save-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({ reservationId: authorization.body.reservationId, publicId });
+  assert.equal(reused.status, 409);
+});
+
+test('invalid guest token is rejected', async () => {
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', 'b'.repeat(43))
+    .send(validFile());
+  assert.equal(response.status, 401);
+});
+
+test('expired guest token is rejected', async () => {
+  addInvite({ expiresAt: new Date(Date.now() - 1000) });
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  assert.equal(response.status, 401);
+});
+
+test('revoked guest token is rejected', async () => {
+  addInvite({ revoked: true });
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  assert.equal(response.status, 401);
+});
+
+test('guest cannot finalize an upload reservation for another gallery', async () => {
+  addInvite();
+  state.pending_uploads.set('other_reservation', {
+    ownerId: 'owner-2',
+    galleryId: 'owner-2',
+    principalType: 'guest',
+    inviteHash: guestHash,
+    expectedPublicId: 'events-in/owner-2/other_reservation',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000)
+  });
+  const response = await supertest(app)
+    .post('/api/save-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({
+      reservationId: 'other_reservation',
+      publicId: 'events-in/owner-2/other_reservation'
+    });
+  assert.equal(response.status, 403);
+});
+
+test('upload finalization rejects public ID substitution', async () => {
+  addInvite();
+  const authorization = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+
+  const response = await supertest(app)
+    .post('/api/save-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({
+      reservationId: authorization.body.reservationId,
+      publicId: 'events-in/owner-1/substituted'
+    });
+  assert.equal(response.status, 400);
+  assert.equal(state.uploads.size, 0);
+});
+
+test('guest cannot delete gallery uploads', async () => {
+  addInvite();
+  const response = await supertest(app)
+    .delete('/api/delete-upload')
+    .set('X-Guest-Token', guestToken)
+    .send({ uploadId: 'upload_1' });
+  assert.equal(response.status, 401);
+});
+
+test('authenticated owner upload authorization still works', async () => {
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('Authorization', 'Bearer owner-token')
+    .send(validFile());
+  assert.equal(response.status, 200);
+  assert.equal(response.body.folder, 'events-in/owner-1');
+  assert.equal(state.pending_uploads.get(response.body.reservationId).principalType, 'owner');
+});
+
+test('photo quota includes existing uploads and pending reservations', async () => {
+  addInvite();
+  state.users.get('owner-1').photos_limit = 2;
+  state.users.get('owner-1').pending_upload_count = 1;
+  state.uploads.set('existing_upload', { userId: 'owner-1' });
+
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  assert.equal(response.status, 403);
+});
+
+test('expired and archived galleries reject uploads', async () => {
+  addInvite();
+  state.users.get('owner-1').expiresAt = new Date(Date.now() - 1000);
+  const expired = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  assert.equal(expired.status, 403);
+
+  const expiredOwner = await supertest(app)
+    .post('/api/sign-upload')
+    .set('Authorization', 'Bearer owner-token')
+    .send(validFile());
+  assert.equal(expiredOwner.status, 403);
+
+  state.users.get('owner-1').expiresAt = new Date(Date.now() + 60_000);
+  state.users.get('owner-1').archived = true;
+  const archived = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile());
+  assert.equal(archived.status, 403);
+
+  const archivedOwner = await supertest(app)
+    .post('/api/sign-upload')
+    .set('Authorization', 'Bearer owner-token')
+    .send(validFile());
+  assert.equal(archivedOwner.status, 403);
+});
+
+test('invalid file type is rejected', async () => {
+  addInvite();
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile({ fileType: 'text/html' }));
+  assert.equal(response.status, 400);
+});
+
+test('oversized upload is rejected', async () => {
+  addInvite();
+  const response = await supertest(app)
+    .post('/api/sign-upload')
+    .set('X-Guest-Token', guestToken)
+    .send(validFile({ fileSize: 50 * 1024 * 1024 + 1 }));
+  assert.equal(response.status, 400);
+});

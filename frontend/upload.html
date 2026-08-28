@@ -533,7 +533,7 @@
     <div id="uploadSection" style="display:none">
       <div class="user-info">
         <span class="email" id="userEmail"></span>
-        <button class="logout-btn" onclick="doLogout()">Logout</button>
+        <button class="logout-btn" id="logoutBtn" onclick="doLogout()">Logout</button>
       </div>
 
       <div class="quota-bar">
@@ -552,10 +552,10 @@
       <div id="dropZone">
         <div class="drop-icon"><i class="fas fa-cloud-upload-alt"></i></div>
         <h3>Drop your photos here</h3>
-        <p>Accepts JPG, PNG, WebP, GIF, HEIC, PDF (max 50MB each)</p>
+        <p>Accepts JPG, PNG, WebP, GIF and HEIC (max 50MB each)</p>
         <label class="browse-btn" for="fileInput">Browse Files</label>
         <input type="file" id="fileInput" multiple
-          accept="image/jpeg,image/jpg,image/png,image/webp,image/gif,image/heic,image/heif,application/pdf" />
+          accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" />
       </div>
 
       <div class="preview-grid" id="previewGrid"></div>
@@ -594,11 +594,13 @@
     let currentUser = null;
     let userData = null;
     let selectedFiles = [];
+    const inviteToken = new URLSearchParams(window.location.search).get('invite');
+    let guestSession = null;
 
     // Allowed types
     const ALLOWED_TYPES = [
-      'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
-      'image/gif', 'image/heic', 'image/heif', 'application/pdf'
+      'image/jpeg', 'image/png', 'image/webp',
+      'image/gif', 'image/heic', 'image/heif'
     ];
 
     const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
@@ -624,19 +626,57 @@
     auth.onAuthStateChanged(async user => {
       if (user) {
         currentUser = user;
+        guestSession = null;
         document.getElementById('loginSection').style.display = 'none';
         document.getElementById('uploadSection').style.display = 'block';
         document.getElementById('userEmail').textContent = user.email;
+        document.getElementById('logoutBtn').style.display = 'inline-block';
         await loadUserData();
         // Reset consent checkbox on new login
         if (consentCheckbox) consentCheckbox.checked = false;
         toggleUploadButton();
       } else {
         currentUser = null;
-        document.getElementById('loginSection').style.display = 'block';
-        document.getElementById('uploadSection').style.display = 'none';
+        if (inviteToken) {
+          await loadGuestSession();
+        } else {
+          document.getElementById('loginSection').style.display = 'block';
+          document.getElementById('uploadSection').style.display = 'none';
+        }
       }
     });
+
+    async function loadGuestSession() {
+      const loginError = document.getElementById('loginError');
+      try {
+        const response = await fetch(`${BACKEND}/api/guest-upload/session`, {
+          method: 'POST',
+          headers: { 'X-Guest-Token': inviteToken }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Guest upload link is invalid');
+
+        guestSession = data;
+        userData = {
+          event_name: data.eventName,
+          photos_limit: data.photosLimit
+        };
+        document.getElementById('loginSection').style.display = 'none';
+        document.getElementById('uploadSection').style.display = 'block';
+        document.getElementById('eventNameDisplay').textContent = data.eventName || 'My Event';
+        document.getElementById('userEmail').textContent = 'Guest upload access';
+        document.getElementById('logoutBtn').style.display = 'none';
+        updateQuotaBar(data.uploadsUsed, data.photosLimit);
+        if (consentCheckbox) consentCheckbox.checked = false;
+        toggleUploadButton();
+      } catch (error) {
+        guestSession = null;
+        document.getElementById('uploadSection').style.display = 'none';
+        document.getElementById('loginSection').style.display = 'block';
+        loginError.textContent = error.message;
+        loginError.style.display = 'block';
+      }
+    }
 
     async function loadUserData() {
       try {
@@ -714,7 +754,7 @@
 
       if (rejected.length) {
         const el = document.getElementById('rejectedMsg');
-        el.textContent = `Skipped (not allowed): ${rejected.join(', ')}. Only JPG, PNG, WebP, GIF, HEIC, PDF accepted.`;
+        el.textContent = `Skipped (not allowed): ${rejected.join(', ')}. Only JPG, PNG, WebP, GIF and HEIC accepted.`;
         el.style.display = 'block';
         setTimeout(() => el.style.display = 'none', 6000);
       }
@@ -733,18 +773,9 @@
       item.className = 'preview-item';
       item.id = `preview-${index}`;
 
-      const isPDF = file.type === 'application/pdf';
-
-      if (isPDF) {
-        const pdfDiv = document.createElement('div');
-        pdfDiv.className = 'pdf-preview';
-        pdfDiv.innerHTML = `<i class="fas fa-file-pdf"></i><span>${file.name}</span>`;
-        item.appendChild(pdfDiv);
-      } else {
-        const img = document.createElement('img');
-        img.src = URL.createObjectURL(file);
-        item.appendChild(img);
-      }
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(file);
+      item.appendChild(img);
 
       const removeBtn = document.createElement('button');
       removeBtn.className = 'remove-btn';
@@ -772,7 +803,7 @@
     }
 
     async function startUpload() {
-      if (!currentUser || selectedFiles.length === 0) return;
+      if ((!currentUser && !guestSession) || selectedFiles.length === 0) return;
       if (!consentCheckbox.checked) {
         showStatus('Please confirm you have consent from everyone in the images.', 'error');
         return;
@@ -782,7 +813,9 @@
       btn.disabled = true;
       btn.textContent = 'Uploading...';
 
-  const idToken = await currentUser.getIdToken();
+      const uploadHeaders = currentUser
+        ? { 'Authorization': `Bearer ${await currentUser.getIdToken()}` }
+        : { 'X-Guest-Token': inviteToken };
 
       let successCount = 0;
       let failCount = 0;
@@ -802,8 +835,13 @@
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${idToken}`
-            }
+              ...uploadHeaders
+            },
+            body: JSON.stringify({
+              fileName: file.name,
+              fileSize: file.size,
+              fileType: file.type
+            })
           });
 
           if (!signRes.ok) {
@@ -811,13 +849,14 @@
             throw new Error(err.error || 'Failed to get upload signature');
           }
 
-          const { signature, timestamp, folder, cloud_name, api_key } = await signRes.json();
+          const { signature, timestamp, folder, public_id, reservationId, cloud_name, api_key } = await signRes.json();
 
           const formData = new FormData();
           formData.append('file', file);
           formData.append('signature', signature);
           formData.append('timestamp', timestamp);
           formData.append('folder', folder);
+          formData.append('public_id', public_id);
           formData.append('api_key', api_key);
 
           const uploadRes = await new Promise((resolve, reject) => {
@@ -842,14 +881,11 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          ...uploadHeaders
         },
         body: JSON.stringify({
-          url: uploadRes.secure_url,
           publicId: uploadRes.public_id,
-          fileName: file.name,
-          fileSize: file.size,
-          fileType: file.type
+          reservationId
         })
       });
 
@@ -874,7 +910,8 @@
 
       if (successCount > 0) {
         showStatus(`${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully!`, 'success');
-        await loadUserData();
+        if (currentUser) await loadUserData();
+        else await loadGuestSession();
       }
       if (failCount > 0) {
         showStatus(`${failCount} file${failCount > 1 ? 's' : ''} failed to upload.`, 'error');
@@ -887,10 +924,6 @@
       toggleUploadButton();
     }
 
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('event')) {
-      document.getElementById('eventNameDisplay').textContent = decodeURIComponent(params.get('event'));
-    }
   </script>
 </body>
 
