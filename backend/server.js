@@ -82,6 +82,13 @@ const paymentStatusLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many payment-status requests. Please try again later.' }
 });
+const checkoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many checkout requests. Please try again later.' }
+});
 const downloadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -91,18 +98,28 @@ const downloadLimiter = rateLimit({
 });
 
 // ==================== HELPERS ====================
+const PLAN_CATALOGUE = Object.freeze({
+  free: Object.freeze({ id: 'free', name: 'Starter', priceCents: 0, photoQuota: 5, activeDays: 30 }),
+  personal: Object.freeze({ id: 'personal', name: 'Personal', priceCents: 15000, photoQuota: 100, activeDays: 30 }),
+  event: Object.freeze({ id: 'event', name: 'Event', priceCents: 25000, photoQuota: 200, activeDays: 30 }),
+  pro: Object.freeze({ id: 'pro', name: 'Pro', priceCents: 50000, photoQuota: 500, activeDays: 30 })
+});
+const LEGACY_PLAN_ALIASES = Object.freeze({ '50': 'personal', '150': 'event', '500': 'pro' });
+
+function canonicalPlanId(plan) {
+  if (typeof plan !== 'string') return null;
+  const normalized = plan.trim().toLowerCase();
+  return PLAN_CATALOGUE[normalized] ? normalized : LEGACY_PLAN_ALIASES[normalized] || null;
+}
+
 function getPhotoLimit(plan) {
-  const limits = {
-    free: 5,
-    personal: 100, '50': 100,
-    event: 200,    '150': 200,
-    pro: 500,      '500': 500
-  };
-  return limits[plan];
+  const planId = canonicalPlanId(plan);
+  return planId ? PLAN_CATALOGUE[planId].photoQuota : undefined;
 }
 
 const PUBLIC_PLANS = new Set(['free']);
 const PAID_PLANS = new Set(['personal', '50', 'event', '150', 'pro', '500']);
+const CANONICAL_PAID_PLANS = new Set(['personal', 'event', 'pro']);
 const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -280,13 +297,8 @@ function sendInternalError(res, publicMessage = 'An internal server error occurr
 }
 
 function getPlanDays(plan) {
-  const days = {
-    free: 30,
-    personal: 30, '50': 30,
-    event: 30,    '150': 30,
-    pro: 30,      '500': 30
-  };
-  return days[plan] || 0;
+  const planId = canonicalPlanId(plan);
+  return planId ? PLAN_CATALOGUE[planId].activeDays : 0;
 }
 
 // ==================== FIREBASE AUTH MIDDLEWARE ====================
@@ -934,157 +946,314 @@ app.post('/api/register', registrationLimiter, async (req, res) => {
   }
 });
 
-// ==================== PAYFAST IPN ====================
-app.post('/api/payfast-notify', async (req, res) => {
-  if (!req.body || Object.keys(req.body).length === 0) {
-    console.error('❌ IPN body is empty');
-    return res.status(400).send('Invalid IPN');
-  }
+// ==================== SERVER-OWNED CHECKOUTS / PAYFAST ====================
+function payFastEncode(value) {
+  return encodeURIComponent(String(value))
+    .replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/%20/g, '+');
+}
 
-  // Signature verification
-  const { signature, ...data } = req.body;
-
-  const pfParamString = Object.keys(data)
-    .sort()
-    .filter(key => data[key] !== '' && data[key] !== undefined && data[key] !== null)
-    .map(key => `${key}=${encodeURIComponent(String(data[key])).replace(/%20/g, '+')}`)
+function payFastParameterString(fields) {
+  return Object.entries(fields)
+    .filter(([key, value]) => key !== 'signature' && value !== '' && value !== undefined && value !== null)
+    .map(([key, value]) => `${key}=${payFastEncode(value)}`)
     .join('&');
+}
 
+function payFastSignature(fields) {
   const passphrase = process.env.PAYFAST_PASSPHRASE || '';
-  const stringToHash = passphrase
-    ? pfParamString + `&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`
-    : pfParamString;
+  const base = payFastParameterString(fields);
+  const signed = passphrase
+    ? `${base}&passphrase=${payFastEncode(passphrase)}`
+    : base;
+  return crypto.createHash('md5').update(signed).digest('hex');
+}
 
-  const expectedSignature = crypto.createHash('md5').update(stringToHash).digest('hex');
+function timingSafeTextEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
 
-  if (!signature || expectedSignature !== signature) {
-    console.warn('⚠️ Invalid PayFast IPN signature — rejecting request');
-    return res.status(400).send('Invalid signature');
+function amountToCents(value) {
+  if (typeof value !== 'string' || !/^\d{1,9}(?:\.\d{2})$/.test(value)) return null;
+  const [rands, cents] = value.split('.');
+  const amount = Number(rands) * 100 + Number(cents);
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+function checkoutCapabilityMatches(checkout, capability) {
+  if (typeof capability !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(capability)) return false;
+  const actualHash = crypto.createHash('sha256').update(capability).digest('hex');
+  return timingSafeTextEqual(actualHash, checkout.statusCapabilityHash);
+}
+
+async function validatePayFastNotification(fields) {
+  const validationUrl = process.env.PAYFAST_VALIDATION_URL || 'https://www.payfast.co.za/eng/query/validate';
+  const response = await fetch(validationUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: payFastParameterString(fields),
+    signal: AbortSignal.timeout(10000)
+  });
+  return response.ok && (await response.text()).trim() === 'VALID';
+}
+
+async function sendAccountAccessEmail(email, existingAccount) {
+  const frontendUrl = (process.env.FRONTEND_PUBLIC_URL || 'https://events-in-2ff62.web.app').replace(/\/$/, '');
+  const link = await admin.auth().generatePasswordResetLink(email, { url: `${frontendUrl}/dashboard.html` });
+  const subject = existingAccount ? 'Your Events In gallery payment is complete' : 'Set up your Events In password';
+  await sendEmail(email, subject, `
+    <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
+      <h2 style="color:#1e3a8a;">Your gallery is ready</h2>
+      <p style="color:#4b5563;">${existingAccount ? 'Your existing account has been activated.' : 'Create a password to access your new account.'}</p>
+      <a href="${escapeHtml(link)}" style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;">${existingAccount ? 'Reset password if needed' : 'Set up password'}</a>
+    </div>
+  `);
+}
+
+app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS);
+  const eventName = normalizeText(req.body.eventName, 120);
+  if (!email || !planId || eventName === null) {
+    return res.status(400).json({ error: 'Invalid checkout details' });
   }
 
-  if (req.body.payment_status !== 'COMPLETE') {
-    console.log('⏭️ Payment not COMPLETE:', req.body.payment_status);
-    return res.status(200).send('OK');
-  }
-
-  const m_payment_id = normalizePaymentId(req.body.m_payment_id);
-  const email = normalizeEmail(req.body.custom_str1);
-  const plan = normalizePlan(req.body.custom_str2, PAID_PLANS);
-  const { amount_gross } = req.body;
-
-  if (!m_payment_id || !email || !plan) {
-    console.error('❌ Invalid required PayFast IPN fields');
-    return res.status(400).send('Invalid IPN');
+  const merchantId = process.env.PAYFAST_MERCHANT_ID;
+  const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
+  const frontendUrl = (process.env.FRONTEND_PUBLIC_URL || '').replace(/\/$/, '');
+  const backendUrl = (process.env.BACKEND_PUBLIC_URL || '').replace(/\/$/, '');
+  if (!merchantId || !merchantKey || !frontendUrl || !backendUrl) {
+    return res.status(503).json({ error: 'Checkout is not configured' });
   }
 
   try {
-    await db.collection('pending_payments').doc(m_payment_id).set({
+    const plan = PLAN_CATALOGUE[planId];
+    const checkoutId = crypto.randomBytes(24).toString('base64url');
+    const capability = crypto.randomBytes(32).toString('base64url');
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
+    const returnParams = new URLSearchParams({ checkout: checkoutId, capability });
+    const checkoutRef = db.collection('checkouts').doc(checkoutId);
+    await checkoutRef.create({
       email,
-      plan,
-      amount: parseFloat(amount_gross || 0) * 100,
-      verified: true,
-      receivedAt: admin.firestore.FieldValue.serverTimestamp()
+      planId,
+      expectedAmountCents: plan.priceCents,
+      photoQuota: plan.photoQuota,
+      activeDays: plan.activeDays,
+      eventName: eventName || 'My Event',
+      merchantId,
+      statusCapabilityHash: crypto.createHash('sha256').update(capability).digest('hex'),
+      status: 'pending',
+      createdAt: admin.firestore.Timestamp.fromDate(now),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt)
     });
 
-    console.log(`✅ IPN stored — ${email} | Plan: ${plan} | ID: ${m_payment_id}`);
-    return res.status(200).send('OK');
-
+    const fields = {
+      merchant_id: merchantId,
+      merchant_key: merchantKey,
+      return_url: `${frontendUrl}/payment-return.html?${returnParams}`,
+      cancel_url: `${frontendUrl}/payment-return.html?${returnParams}&cancelled=1`,
+      notify_url: `${backendUrl}/api/payfast-notify`,
+      m_payment_id: checkoutId,
+      amount: (plan.priceCents / 100).toFixed(2),
+      item_name: `Events In ${plan.name} plan`,
+      email_address: email
+    };
+    fields.signature = payFastSignature(fields);
+    res.status(201).json({
+      checkoutId,
+      capability,
+      expiresAt: expiresAt.toISOString(),
+      processUrl: process.env.PAYFAST_PROCESS_URL || 'https://www.payfast.co.za/eng/process',
+      fields
+    });
   } catch (error) {
-    console.error('❌ Firestore IPN write error:', error);
+    console.error('❌ Checkout creation error:', error);
+    sendInternalError(res, 'Unable to create checkout');
+  }
+});
+
+app.post('/api/payfast-notify', async (req, res) => {
+  if (!req.body || Object.keys(req.body).length === 0) return res.status(400).send('Invalid ITN');
+  if (!process.env.PAYFAST_MERCHANT_ID) return res.status(503).send('PayFast is not configured');
+  const signature = req.body.signature;
+  const expectedSignature = payFastSignature(req.body);
+  if (!timingSafeTextEqual(signature, expectedSignature)) return res.status(400).send('Invalid signature');
+  if (!timingSafeTextEqual(String(req.body.merchant_id || ''), String(process.env.PAYFAST_MERCHANT_ID || ''))) {
+    return res.status(400).send('Invalid merchant');
+  }
+
+  const checkoutId = normalizePaymentId(req.body.m_payment_id);
+  if (!checkoutId) return res.status(400).send('Invalid checkout');
+  try {
+    const checkoutRef = db.collection('checkouts').doc(checkoutId);
+    const checkoutDoc = await checkoutRef.get();
+    if (!checkoutDoc.exists) return res.status(404).send('Unknown checkout');
+    const checkout = checkoutDoc.data();
+    if (['cancelled', 'failed', 'expired'].includes(checkout.status)) return res.status(409).send('Checkout unavailable');
+    if (req.body.payment_status !== 'COMPLETE') return res.status(400).send('Payment incomplete');
+    if (amountToCents(req.body.amount_gross) !== checkout.expectedAmountCents) {
+      return res.status(400).send('Amount mismatch');
+    }
+    if (!(await validatePayFastNotification(req.body))) return res.status(400).send('Validation failed');
+    if (checkout.status === 'completed') return res.status(200).send('OK');
+    const checkoutExpiry = toDate(checkout.expiresAt);
+    if (!checkoutExpiry || checkoutExpiry <= new Date()) {
+      await checkoutRef.update({ status: 'expired', expiredAt: admin.firestore.FieldValue.serverTimestamp() });
+      return res.status(410).send('Checkout expired');
+    }
+    const now = new Date();
+    const activationExpiresAt = new Date(now.getTime() + checkout.activeDays * 24 * 60 * 60 * 1000);
+    await db.runTransaction(async transaction => {
+      const fresh = await transaction.get(checkoutRef);
+      if (fresh.data().status === 'pending') {
+        transaction.update(checkoutRef, {
+          status: 'paid',
+          paidAt: admin.firestore.Timestamp.fromDate(now),
+          activationExpiresAt: admin.firestore.Timestamp.fromDate(activationExpiresAt),
+          payFastPaymentId: normalizeText(req.body.pf_payment_id, 100) || null
+        });
+      }
+    });
+    await checkoutRef.update({ status: 'provisioning', provisioningAt: admin.firestore.FieldValue.serverTimestamp() });
+
+    let firebaseUser;
+    let existingAccount = true;
+    try {
+      firebaseUser = await admin.auth().getUserByEmail(checkout.email);
+    } catch (error) {
+      if (error.code !== 'auth/user-not-found') throw error;
+      existingAccount = false;
+      firebaseUser = await admin.auth().createUser({ email: checkout.email, emailVerified: false });
+    }
+
+    const userRef = db.collection('users').doc(firebaseUser.uid);
+    const paymentRef = db.collection('payments').doc(checkoutId);
+    await db.runTransaction(async transaction => {
+      const [freshCheckout, currentUserDoc] = await Promise.all([
+        transaction.get(checkoutRef),
+        transaction.get(userRef)
+      ]);
+      if (freshCheckout.data().status === 'completed') return;
+      const currentCheckout = freshCheckout.data();
+      const userUpdate = {
+        email: checkout.email,
+        plan: checkout.planId,
+        photos_limit: checkout.photoQuota,
+        event_name: checkout.eventName,
+        expiresAt: currentCheckout.activationExpiresAt,
+        archived: false,
+        paymentCheckoutId: checkoutId,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      };
+      if (!currentUserDoc.exists) {
+        userUpdate.createdAt = admin.firestore.FieldValue.serverTimestamp();
+        userUpdate.isAdmin = false;
+      }
+      transaction.set(userRef, userUpdate, { merge: true });
+      transaction.set(paymentRef, {
+        reference: checkoutId,
+        email: checkout.email,
+        amount: checkout.expectedAmountCents,
+        status: 'success',
+        userId: firebaseUser.uid,
+        plan: checkout.planId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      transaction.update(checkoutRef, {
+        status: 'completed',
+        userId: firebaseUser.uid,
+        completedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    });
+
+    try {
+      await sendAccountAccessEmail(checkout.email, existingAccount);
+    } catch (emailError) {
+      console.error('❌ Account access email failed:', emailError.message);
+    }
+    return res.status(200).send('OK');
+  } catch (error) {
+    console.error('❌ PayFast ITN processing error:', error.message);
     return res.status(500).send('Server error');
   }
 });
 
-// ==================== COMPLETE REGISTRATION AFTER PAYMENT ====================
-app.post('/api/complete-registration', paymentStatusLimiter, async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const password = normalizePassword(req.body.password);
-  const paymentId = normalizePaymentId(req.body.paymentId);
-  const eventName = normalizeText(req.body.eventName, 120);
-
-  if (!email || !password || !paymentId || eventName === null) {
-    return res.status(400).json({ error: 'Invalid registration details' });
-  }
-
+app.post('/api/checkouts/status', paymentStatusLimiter, async (req, res) => {
+  const checkoutId = normalizePaymentId(req.body.checkoutId);
+  if (!checkoutId) return res.status(400).json({ error: 'Invalid checkout' });
   try {
-    const paymentDoc = await db.collection('pending_payments').doc(paymentId).get();
-
-    if (!paymentDoc.exists || !paymentDoc.data().verified) {
-      return res.status(400).json({ error: 'Payment not confirmed yet' });
+    const checkoutDoc = await db.collection('checkouts').doc(checkoutId).get();
+    if (!checkoutDoc.exists || !checkoutCapabilityMatches(checkoutDoc.data(), req.body.capability)) {
+      return res.status(404).json({ error: 'Checkout not found' });
     }
-
-    const paymentData = paymentDoc.data();
-    const plan = normalizePlan(paymentData.plan, PAID_PLANS);
-    const { amount } = paymentData;
-    if (!plan) {
-      console.error('❌ Pending payment contains an invalid plan');
-      return res.status(400).json({ error: 'Payment record is invalid' });
+    const checkout = checkoutDoc.data();
+    if (checkout.status === 'pending' && toDate(checkout.expiresAt) <= new Date()) {
+      await checkoutDoc.ref.update({ status: 'expired', expiredAt: admin.firestore.FieldValue.serverTimestamp() });
+      checkout.status = 'expired';
     }
-
-    let userId;
-    try {
-      const existingUser = await admin.auth().getUserByEmail(email);
-      userId = existingUser.uid;
-    } catch {
-      const newUser = await admin.auth().createUser({ email, password, emailVerified: false });
-      userId = newUser.uid;
-    }
-
-    // Calculate expiry date
-    const planDays = getPlanDays(plan);
-    const expiresAt = planDays > 0
-      ? new Date(Date.now() + planDays * 24 * 60 * 60 * 1000)
-      : null;
-
-    await db.collection('users').doc(userId).set({
-      email,
-      plan,
-      photos_limit: getPhotoLimit(plan),
-      event_name: eventName || 'My Event',
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      expiresAt: expiresAt ? admin.firestore.Timestamp.fromDate(expiresAt) : null,
-      isAdmin: false
-    }, { merge: true });
-
-    await db.collection('payments').add({
-      reference: paymentId,
-      email,
-      amount,
-      status: 'success',
-      userId,
-      plan,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    res.json({
+      status: checkout.status,
+      plan: checkout.planId,
+      accountReady: checkout.status === 'completed',
+      setupRequired: checkout.status === 'completed'
     });
-
-    await db.collection('pending_payments').doc(paymentId).delete();
-
-    console.log(`✅ Registration complete — ${email} (plan: ${plan})`);
-    res.json({ success: true, userId });
-
   } catch (error) {
-    console.error('❌ Complete registration error:', error);
-    sendInternalError(res, 'Unable to complete registration');
+    console.error('❌ Checkout status error:', error.message);
+    sendInternalError(res, 'Unable to check checkout status');
   }
 });
 
-// ==================== CHECK PAYMENT STATUS ====================
+app.post('/api/checkouts/cancel', paymentStatusLimiter, async (req, res) => {
+  const checkoutId = normalizePaymentId(req.body.checkoutId);
+  if (!checkoutId) return res.status(400).json({ error: 'Invalid checkout' });
+  try {
+    const checkoutRef = db.collection('checkouts').doc(checkoutId);
+    const checkoutDoc = await checkoutRef.get();
+    if (!checkoutDoc.exists || !checkoutCapabilityMatches(checkoutDoc.data(), req.body.capability)) {
+      return res.status(404).json({ error: 'Checkout not found' });
+    }
+    if (checkoutDoc.data().status === 'pending') {
+      await checkoutRef.update({ status: 'cancelled', cancelledAt: admin.firestore.FieldValue.serverTimestamp() });
+    }
+    res.json({ status: checkoutDoc.data().status === 'pending' ? 'cancelled' : checkoutDoc.data().status });
+  } catch (error) {
+    console.error('❌ Checkout cancellation error:', error.message);
+    sendInternalError(res, 'Unable to cancel checkout');
+  }
+});
+
+app.post('/api/checkouts/access-link', paymentStatusLimiter, async (req, res) => {
+  const checkoutId = normalizePaymentId(req.body.checkoutId);
+  try {
+    const checkoutDoc = checkoutId ? await db.collection('checkouts').doc(checkoutId).get() : null;
+    if (!checkoutDoc?.exists || !checkoutCapabilityMatches(checkoutDoc.data(), req.body.capability)) {
+      return res.status(404).json({ error: 'Checkout not found' });
+    }
+    if (checkoutDoc.data().status !== 'completed') return res.status(409).json({ error: 'Account is not ready' });
+    await sendAccountAccessEmail(checkoutDoc.data().email, true);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('❌ Account access link error:', error.message);
+    sendInternalError(res, 'Unable to send account access link');
+  }
+});
+
+app.post('/api/complete-registration', paymentStatusLimiter, (req, res) => {
+  res.status(410).json({ error: 'Password-based payment completion has been retired' });
+});
+
 app.get('/api/check-payment/:paymentId', paymentStatusLimiter, requireAuth, async (req, res) => {
   try {
     const paymentId = normalizePaymentId(req.params.paymentId);
     if (!paymentId) return res.status(400).json({ error: 'Invalid payment ID' });
-
-    const doc = await db.collection('pending_payments').doc(paymentId).get();
+    const doc = await db.collection('payments').doc(paymentId).get();
     if (!doc.exists) return res.json({ found: false });
-
-    const payment = doc.data();
-    const authenticatedEmail = (req.user.email || '').trim().toLowerCase();
-    const paymentEmail = (payment.email || '').trim().toLowerCase();
-
-    if (!authenticatedEmail || authenticatedEmail !== paymentEmail) {
-      return res.status(403).json({ error: 'Unauthorized' });
-    }
-
-    res.json({ found: true, verified: payment.verified === true });
+    if (doc.data().userId !== req.user.uid) return res.status(403).json({ error: 'Unauthorized' });
+    res.json({ found: true, status: doc.data().status });
   } catch (error) {
     console.error('❌ Check payment error:', error);
     sendInternalError(res, 'Unable to check payment status');
@@ -1423,7 +1592,8 @@ app.post('/api/admin/make-admin', async (req, res) => {
 app.post('/api/admin/create-event', async (req, res) => {
   const email = normalizeEmail(req.body.email);
   const password = normalizePassword(req.body.password);
-  const plan = normalizePlan(req.body.plan, ADMIN_PLANS);
+  const requestedPlan = normalizePlan(req.body.plan, ADMIN_PLANS);
+  const plan = requestedPlan === 'unlimited' ? 'unlimited' : canonicalPlanId(requestedPlan);
   const eventName = normalizeText(req.body.eventName, 120);
 
   if (!email || !password || !plan || eventName === null) {

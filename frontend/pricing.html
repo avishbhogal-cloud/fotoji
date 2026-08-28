@@ -685,9 +685,9 @@
             <li><i class="fas fa-check"></i> QR Code</li>
             <li><i class="fas fa-check"></i> Custom event name</li>
             <li><i class="fas fa-times"></i> No ZIP download</li>
-            <li><i class="fas fa-times"></i> No 30-day access</li>
+            <li><i class="fas fa-check"></i> 30-day gallery access</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('free','0')">Start for Free</a>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('free')">Start for Free</a>
         </div>
 
         <!-- Personal -->
@@ -701,7 +701,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('50','15000')">Choose Plan</a>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('personal')">Choose Plan</a>
         </div>
 
         <!-- Event -->
@@ -716,7 +716,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('150','25000')">Choose Plan</a>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('event')">Choose Plan</a>
         </div>
 
         <!-- Pro -->
@@ -730,7 +730,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('500','50000')">Choose Plan</a>
+          <a href="#auth-section" class="price-cta" onclick="selectPlan('pro')">Choose Plan</a>
         </div>
 
       </div>
@@ -758,6 +758,8 @@
         <label class="auth-label">Password</label>
         <input type="password" id="password" class="auth-input" required minlength="6"
           placeholder="Min. 6 characters" />
+        <label class="auth-label">Event Name</label>
+        <input type="text" id="eventName" class="auth-input" maxlength="120" placeholder="e.g. Thabo's 30th Birthday" />
         <p id="selectedPlanBadge"></p>
         <button id="registerBtn" class="btn-register">Register &amp; Pay</button>
         <button id="loginBtn" class="btn-login-existing">Login to Existing Account</button>
@@ -832,7 +834,6 @@
     const auth = firebase.auth();
 
     let selectedPlan = 'free';
-    let selectedAmount = '0';
 
     function showMsg(text, type) {
       const el = document.getElementById('authMsg');
@@ -840,10 +841,9 @@
       el.className = `auth-msg ${type}`;
     }
 
-    function selectPlan(plan, amount) {
+    function selectPlan(plan) {
       selectedPlan = plan;
-      selectedAmount = amount;
-      const labels = { 'free': 'Free', '50': 'Personal – R150', '150': 'Event – R250', '500': 'Pro – R500' };
+      const labels = { free: 'Free', personal: 'Personal – R150', event: 'Event – R250', pro: 'Pro – R500' };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
@@ -855,15 +855,10 @@
       const plan = urlParams.get('plan');
       if (!plan) return;
 
-      const planMap = {
-        free: { plan: 'free', amount: '0' },
-        personal: { plan: '50', amount: '15000' },
-        event: { plan: '150', amount: '25000' },
-        pro: { plan: '500', amount: '50000' }
-      };
+      const planMap = { free: 'free', personal: 'personal', event: 'event', pro: 'pro' };
       const matched = planMap[plan.toLowerCase()];
       if (matched) {
-        selectPlan(matched.plan, matched.amount);
+        selectPlan(matched);
         setTimeout(() => {
           document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
         }, 100);
@@ -884,21 +879,22 @@
     document.getElementById('registerBtn').addEventListener('click', async () => {
       const email = document.getElementById('email').value.trim();
       const password = document.getElementById('password').value;
+      const eventName = document.getElementById('eventName').value.trim();
       const btn = document.getElementById('registerBtn');
 
-      if (!email || !password) { showMsg('Please fill in email and password.', 'error'); return; }
+      if (!email) { showMsg('Please enter your email.', 'error'); return; }
 
       const plan = selectedPlan;
-      const amount = selectedAmount;
 
-      if (plan === 'free' || amount === '0') {
+      if (plan === 'free') {
+        if (!password) { showMsg('Please choose a password for the free account.', 'error'); return; }
         btn.disabled = true;
         btn.textContent = 'Creating account...';
         try {
           const res = await fetch(`${BACKEND_URL}/api/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password, plan })
+            body: JSON.stringify({ email, password, plan, eventName })
           });
           const data = await res.json();
           if (data.error) throw new Error(data.error);
@@ -916,36 +912,33 @@
         return;
       }
 
-      const m_payment_id = `${email}_${Date.now()}`;
-      sessionStorage.setItem('pending_email', email);
-      sessionStorage.setItem('pending_password', password);
-      sessionStorage.setItem('pending_plan', plan);
-      sessionStorage.setItem('pending_payment_id', m_payment_id);
-
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = 'https://www.payfast.co.za/eng/process';
-
-      const fields = {
-        merchant_id: '23385447',
-        merchant_key: 'fonwbbpnwy1gx',
-        return_url: `${window.location.origin}/dashboard.html`,
-        cancel_url: `${window.location.origin}/pricing.html`,
-        notify_url: `${BACKEND_URL}/api/payfast-notify`,
-        m_payment_id,
-        amount: (parseInt(amount) / 100).toFixed(2),
-        item_name: `${plan} Photos Plan`,
-        custom_str1: email,
-        custom_str2: plan
-      };
-
-      for (const [key, value] of Object.entries(fields)) {
-        const input = document.createElement('input');
-        input.type = 'hidden'; input.name = key; input.value = value;
-        form.appendChild(input);
+      btn.disabled = true;
+      btn.textContent = 'Preparing secure checkout...';
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/checkouts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, plan, eventName })
+        });
+        const checkout = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(checkout.error || 'Unable to start checkout');
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = checkout.processUrl;
+        for (const [key, value] of Object.entries(checkout.fields)) {
+          const input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = key;
+          input.value = value;
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+      } catch (error) {
+        showMsg(error.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Register & Pay';
       }
-      document.body.appendChild(form);
-      form.submit();
     });
 
     document.getElementById('loginBtn').addEventListener('click', async () => {

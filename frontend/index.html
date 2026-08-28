@@ -1319,12 +1319,10 @@ footer {
 
   // ==================== PLAN SELECTOR ====================
   let selectedPlan = 'free';
-  let selectedAmount = '0';
 
-  function selectPlan(plan, amount) {
+  function selectPlan(plan) {
     selectedPlan = plan;
-    selectedAmount = amount;
-    const labels = { 'free': 'Free', '50': 'Personal – R150', '150': 'Event – R250', '500': 'Pro – R500' };
+    const labels = { free: 'Free', personal: 'Personal – R150', event: 'Event – R250', pro: 'Pro – R500' };
     const badge = document.getElementById('selectedPlanBadge');
     if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
   }
@@ -1338,9 +1336,7 @@ footer {
       if (!email || !password) { alert('Please fill in email and password'); return; }
 
       const plan = selectedPlan;
-      const amount = selectedAmount;
-
-      if (plan === 'free' || amount === '0') {
+      if (plan === 'free') {
         fetch(`${BACKEND_URL}/api/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1356,36 +1352,7 @@ footer {
         return;
       }
 
-      const m_payment_id = `${email}_${Date.now()}`;
-      sessionStorage.setItem('pending_email', email);
-      sessionStorage.setItem('pending_password', password);
-      sessionStorage.setItem('pending_plan', plan);
-      sessionStorage.setItem('pending_payment_id', m_payment_id);
-
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = 'https://www.payfast.co.za/eng/process';
-
-      const fields = {
-        merchant_id: '23385447',
-        merchant_key: 'fonwbbpnwy1gx',
-        return_url: `${window.location.origin}/dashboard.html`,
-        cancel_url: `${window.location.origin}/cancel.html`,
-        notify_url: `${BACKEND_URL}/api/payfast-notify`,
-        m_payment_id,
-        amount: (parseInt(amount) / 100).toFixed(2),
-        item_name: `${plan} Photos Plan`,
-        custom_str1: email,
-        custom_str2: plan
-      };
-
-      for (const [key, value] of Object.entries(fields)) {
-        const input = document.createElement('input');
-        input.type = 'hidden'; input.name = key; input.value = value;
-        form.appendChild(input);
-      }
-      document.body.appendChild(form);
-      form.submit();
+      window.location.href = `pricing.html?plan=${encodeURIComponent(plan)}`;
     });
   }
 

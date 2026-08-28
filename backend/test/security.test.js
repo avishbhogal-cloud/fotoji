@@ -223,7 +223,7 @@ test('delete-upload uses stored publicId and rejects another user upload', async
 });
 
 test('payment-status lookup rejects unauthenticated and wrong-user access', async () => {
-  state.pending_payments.set('payment_1', { email: 'buyer@example.com', verified: true });
+  state.payments.set('payment_1', { email: 'buyer@example.com', userId: 'buyer-user', status: 'success' });
   state.tokens.set('wrong-token', { uid: 'wrong-user', email: 'wrong@example.com' });
 
   const unauthenticated = await request('/api/check-payment/payment_1');

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>Payment Status - Events In</title>
+  <style>
+    body { margin:0; min-height:100vh; display:grid; place-items:center; font-family:Arial,sans-serif; background:#f8fafc; color:#172554; }
+    main { width:min(520px,calc(100% - 2rem)); background:white; border-radius:18px; padding:2rem; box-shadow:0 18px 50px rgba(15,23,42,.12); text-align:center; }
+    h1 { margin-top:0; } p { color:#475569; line-height:1.6; }
+    button,a { display:inline-block; margin:.5rem; padding:.8rem 1.2rem; border:0; border-radius:9px; background:#dc2626; color:white; font-weight:700; text-decoration:none; cursor:pointer; }
+    .secondary { background:#1e3a8a; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title">Checking your payment…</h1>
+    <p id="message">PayFast may take a few moments to confirm your payment.</p>
+    <div id="actions"></div>
+  </main>
+  <script>
+    const BACKEND_URL = 'https://events-in-backend.vercel.app';
+    const params = new URLSearchParams(window.location.search);
+    const checkoutId = params.get('checkout');
+    const capability = params.get('capability');
+    const cancelled = params.get('cancelled') === '1';
+    let attempts = 0;
+
+    function render(title, message, actions = []) {
+      document.getElementById('title').textContent = title;
+      document.getElementById('message').textContent = message;
+      const container = document.getElementById('actions');
+      container.replaceChildren();
+      for (const action of actions) {
+        const element = document.createElement(action.href ? 'a' : 'button');
+        element.textContent = action.label;
+        if (action.href) element.href = action.href;
+        if (action.secondary) element.className = 'secondary';
+        if (action.onClick) element.addEventListener('click', action.onClick);
+        container.appendChild(element);
+      }
+    }
+
+    async function request(path) {
+      const response = await fetch(`${BACKEND_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checkoutId, capability })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Unable to retrieve checkout');
+      return data;
+    }
+
+    async function resendAccessLink() {
+      try {
+        await request('/api/checkouts/access-link');
+        render('Email sent', 'Check your inbox for a secure Firebase password link.', [
+          { label: 'Go to login', href: 'dashboard.html', secondary: true }
+        ]);
+      } catch (error) {
+        render('Unable to send email', error.message, [{ label: 'Try again', onClick: resendAccessLink }]);
+      }
+    }
+
+    async function pollStatus() {
+      if (!checkoutId || !capability) return render('Invalid return link', 'This payment return link is incomplete.');
+      try {
+        if (cancelled && attempts === 0) await request('/api/checkouts/cancel');
+        const checkout = await request('/api/checkouts/status');
+        if (checkout.status === 'completed') {
+          return render('Your gallery is ready', 'Check your email for account access instructions, or log in if you already have an account.', [
+            { label: 'Go to login', href: 'dashboard.html', secondary: true },
+            { label: 'Resend access email', onClick: resendAccessLink }
+          ]);
+        }
+        if (checkout.status === 'cancelled') return render('Payment cancelled', 'No account was provisioned and no gallery plan was activated.', [{ label: 'Return to pricing', href: 'pricing.html' }]);
+        if (checkout.status === 'expired') return render('Checkout expired', 'This checkout can no longer be completed. Please start again.', [{ label: 'Start again', href: 'pricing.html' }]);
+        if (checkout.status === 'failed') return render('Payment failed', 'Your account was not provisioned. Please contact support if you were charged.', [{ label: 'Return to pricing', href: 'pricing.html' }]);
+        attempts += 1;
+        if (attempts < 30) return setTimeout(pollStatus, 3000);
+        render('Still processing', 'Confirmation is taking longer than expected. You can safely refresh this page later.', [{ label: 'Check again', onClick: () => { attempts = 0; pollStatus(); } }]);
+      } catch (error) {
+        render('Unable to check payment', error.message, [{ label: 'Try again', onClick: pollStatus }]);
+      }
+    }
+
+    pollStatus();
+  </script>
+</body>
+</html>
