@@ -11,6 +11,8 @@ process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
 const state = {
   tokens: new Map(),
   users: new Map(),
+  events: new Map(),
+  event_entitlements: new Map(),
   uploads: new Map(),
   pending_uploads: new Map(),
   guest_upload_invites: new Map(),
@@ -32,6 +34,10 @@ function ref(collectionName, id) {
     async set(value, options) {
       const current = state[collectionName].get(id) || {};
       state[collectionName].set(id, options?.merge ? { ...current, ...value } : value);
+    },
+    async create(value) {
+      if (state[collectionName].has(id)) throw new Error('already exists');
+      state[collectionName].set(id, value);
     },
     async update(value) {
       state[collectionName].set(id, { ...state[collectionName].get(id), ...value });
@@ -185,6 +191,21 @@ function validFile(overrides = {}) {
     fileSize: 1024,
     ...overrides
   };
+}
+
+function addEvent(id, overrides = {}) {
+  state.events.set(id, {
+    ownerId: 'owner-1',
+    name: `Event ${id}`,
+    status: 'active',
+    planId: 'event',
+    photoQuota: 5,
+    uploadCount: 0,
+    pendingUploadCount: 0,
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    ...overrides
+  });
 }
 
 beforeEach(() => {
@@ -548,9 +569,90 @@ test('new free galleries receive the shared 30-day lifecycle window', async () =
       eventName: 'Free Event'
     });
   assert.equal(response.status, 200);
-  const created = state.users.get('created-user');
-  assert.equal(created.plan, 'free');
+  const account = state.users.get('created-user');
+  const created = state.events.get(response.body.eventId);
+  assert.equal(account.defaultEventId, response.body.eventId);
+  assert.equal(account.plan, undefined);
+  assert.equal(created.planId, 'free');
+  assert.equal(created.photoQuota, 5);
   const duration = created.expiresAt.getTime() - before;
   assert.ok(duration >= 30 * 24 * 60 * 60 * 1000 - 1000);
   assert.ok(duration <= 30 * 24 * 60 * 60 * 1000 + 1000);
+});
+
+test('owner can create two distinct events only from server-owned entitlements', async () => {
+  for (const entitlementId of ['entitlement-one', 'entitlement-two']) {
+    state.event_entitlements.set(entitlementId, {
+      ownerId: 'owner-1', status: 'available', planId: 'event', photoQuota: 100, activeDays: 30
+    });
+  }
+  const first = await supertest(app).post('/api/events').set('Authorization', 'Bearer owner-token')
+    .send({ name: 'First', entitlementId: 'entitlement-one', photoQuota: 9999 });
+  const second = await supertest(app).post('/api/events').set('Authorization', 'Bearer owner-token')
+    .send({ name: 'Second', entitlementId: 'entitlement-two' });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.notEqual(first.body.event.id, second.body.event.id);
+  assert.equal(state.events.get(first.body.event.id).ownerId, 'owner-1');
+  assert.equal(state.events.get(first.body.event.id).photoQuota, 100);
+  assert.equal(state.event_entitlements.get('entitlement-one').status, 'consumed');
+});
+
+test('event ownership, quota and expiry are isolated per event', async () => {
+  addEvent('event-a', { photoQuota: 1 });
+  addEvent('event-b', { expiresAt: new Date(Date.now() - 1000) });
+  state.uploads.set('event-a-upload', { userId: 'owner-1', eventId: 'event-a' });
+  state.tokens.set('other-token', { uid: 'owner-2' });
+
+  const quota = await supertest(app).post('/api/sign-upload').set('Authorization', 'Bearer owner-token')
+    .send({ ...validFile(), eventId: 'event-a' });
+  const expired = await supertest(app).post('/api/sign-upload').set('Authorization', 'Bearer owner-token')
+    .send({ ...validFile(), eventId: 'event-b' });
+  const other = await supertest(app).get('/api/events/event-a').set('Authorization', 'Bearer other-token');
+  assert.equal(quota.status, 403);
+  assert.equal(expired.status, 403);
+  assert.equal(other.status, 404);
+});
+
+test('guest token is confined to one explicit event and finalized upload records eventId', async () => {
+  addEvent('event-a');
+  addEvent('event-b');
+  addInvite({ eventId: 'event-a', galleryId: undefined });
+  const wrongEvent = await supertest(app).post('/api/sign-upload').set('X-Guest-Token', guestToken)
+    .send({ ...validFile(), eventId: 'event-b' });
+  assert.equal(wrongEvent.status, 200);
+  assert.equal(wrongEvent.body.folder, 'events-in/owner-1/event-a');
+  const publicId = `${wrongEvent.body.folder}/${wrongEvent.body.public_id}`;
+  state.resources.set(publicId, { public_id: publicId, secure_url: `https://res.cloudinary.com/test/image/upload/${publicId}.jpg`, bytes: 1024, resource_type: 'image', format: 'jpg' });
+  const finalized = await supertest(app).post('/api/save-upload').set('X-Guest-Token', guestToken)
+    .send({ reservationId: wrongEvent.body.reservationId, publicId, eventId: 'event-b' });
+  assert.equal(finalized.status, 200);
+  assert.equal(state.uploads.get(finalized.body.uploadId).eventId, 'event-a');
+});
+
+test('invite rotation affects only the requested event', async () => {
+  addEvent('event-a');
+  addEvent('event-b');
+  const firstA = await supertest(app).post('/api/guest-invites').set('Authorization', 'Bearer owner-token').send({ eventId: 'event-a' });
+  const firstB = await supertest(app).post('/api/guest-invites').set('Authorization', 'Bearer owner-token').send({ eventId: 'event-b' });
+  await supertest(app).post('/api/guest-invites').set('Authorization', 'Bearer owner-token').send({ eventId: 'event-a' });
+  const hashA = crypto.createHash('sha256').update(firstA.body.token).digest('hex');
+  const hashB = crypto.createHash('sha256').update(firstB.body.token).digest('hex');
+  assert.equal(state.guest_upload_invites.get(hashA).revoked, true);
+  assert.equal(state.guest_upload_invites.get(hashB).revoked, false);
+});
+
+test('deletion and ZIP download reject an event owned by another account', async () => {
+  addEvent('event-a');
+  addEvent('event-other', { ownerId: 'owner-2' });
+  state.uploads.set('other-event-upload', {
+    userId: 'owner-2', eventId: 'event-other', publicId: 'events-in/owner-2/event-other/photo'
+  });
+  const deletion = await supertest(app).delete('/api/delete-upload').set('Authorization', 'Bearer owner-token')
+    .send({ uploadId: 'other-event-upload', eventId: 'event-other' });
+  const archive = await supertest(app).get('/api/gallery/download?eventId=event-other')
+    .set('Authorization', 'Bearer owner-token');
+  assert.equal(deletion.status, 403);
+  assert.equal(archive.status, 404);
+  assert.equal(state.uploads.has('other-event-upload'), true);
 });

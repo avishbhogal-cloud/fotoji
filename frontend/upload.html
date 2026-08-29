@@ -595,6 +595,7 @@
     let userData = null;
     let selectedFiles = [];
     const inviteToken = new URLSearchParams(window.location.search).get('invite');
+    const ownerEventId = String(new URLSearchParams(window.location.search).get('event') || '');
     let guestSession = null;
 
     // Allowed types
@@ -680,11 +681,21 @@
 
     async function loadUserData() {
       try {
-        const doc = await db.collection('users').doc(currentUser.uid).get();
+        const isLegacy = ownerEventId.startsWith('legacy_');
+        const doc = ownerEventId && !isLegacy
+          ? await db.collection('events').doc(ownerEventId).get()
+          : await db.collection('users').doc(currentUser.uid).get();
         if (doc.exists) {
-          userData = doc.data();
+          const value = doc.data();
+          if (ownerEventId && !isLegacy && value.ownerId !== currentUser.uid) throw new Error('Event was not found');
+          userData = ownerEventId && !isLegacy ? {
+            event_name: value.name,
+            photos_limit: value.photoQuota
+          } : value;
           document.getElementById('eventNameDisplay').textContent = userData.event_name || 'My Event';
-          const uploadsSnap = await db.collection('uploads').where('userId', '==', currentUser.uid).get();
+          const uploadsSnap = await db.collection('uploads')
+            .where(ownerEventId && !isLegacy ? 'eventId' : 'userId', '==', ownerEventId && !isLegacy ? ownerEventId : currentUser.uid)
+            .get();
           const used = uploadsSnap.size;
           const limit = userData.photos_limit;
           updateQuotaBar(used, limit);
@@ -840,7 +851,8 @@
             body: JSON.stringify({
               fileName: file.name,
               fileSize: file.size,
-              fileType: file.type
+              fileType: file.type,
+              ...(currentUser && ownerEventId ? { eventId: ownerEventId } : {})
             })
           });
 
@@ -885,7 +897,8 @@
         },
         body: JSON.stringify({
           publicId: uploadRes.public_id,
-          reservationId
+          reservationId,
+          ...(currentUser && ownerEventId ? { eventId: ownerEventId } : {})
         })
       });
 

@@ -698,6 +698,16 @@
   <!-- Main content -->
   <div class="page" id="mainPage" style="display:none">
 
+    <div id="eventListPanel" class="event-editor" style="display:none">
+      <h2 style="margin-bottom:.5rem">Your Events</h2>
+      <p style="color:var(--gray);margin-bottom:1rem">Choose an event to manage its uploads, invite and gallery.</p>
+      <div id="eventList" style="display:grid;gap:.8rem"></div>
+      <p style="margin-top:1rem"><a href="pricing.html" class="save-event-btn" style="display:inline-block;text-decoration:none">Create another event</a></p>
+    </div>
+
+    <div id="eventManagement">
+      <p style="margin-bottom:1rem"><a href="dashboard.html">← All events</a></p>
+
     <!-- Upgrade banner (shown if on free plan and near limit) -->
     <div class="upgrade-banner" id="upgradeBanner" style="display:none">
       <p><i class="fas fa-rocket"></i> You're on the <strong>Free plan</strong> — upgrade to share more memories!</p>
@@ -800,6 +810,7 @@
         <p>Your media will appear here.</p>
       </div>
     </div>
+    </div>
   </div>
 
   <!-- Lightbox -->
@@ -831,6 +842,7 @@
     let userData = null;
     let uploads = [];
     let activeInviteToken = null;
+    let selectedEventId = safeDocumentId(new URLSearchParams(window.location.search).get('event'));
     let stopUserListener = null;
     let stopUploadsListener = null;
 
@@ -893,15 +905,35 @@
 
     async function loadDashboard() {
       try {
-        stopUserListener = db.collection('users').doc(currentUser.uid).onSnapshot(userDoc => {
-          if (!userDoc.exists) return showGalleryError('Gallery account was not found.');
-          userData = userDoc.data();
+        if (!selectedEventId) return loadEventList();
+        document.getElementById('eventListPanel').style.display = 'none';
+        document.getElementById('eventManagement').style.display = 'block';
+        document.getElementById('ownerUploadNav').style.display = 'inline-block';
+        const ownerUploadUrl = `upload.html?event=${encodeURIComponent(selectedEventId)}`;
+        document.getElementById('ownerUploadNav').onclick = () => { window.location.href = ownerUploadUrl; };
+        document.getElementById('ownerUploadButton').onclick = () => { window.location.href = ownerUploadUrl; };
+
+        const legacy = selectedEventId.startsWith('legacy_');
+        const eventRef = legacy
+          ? db.collection('users').doc(currentUser.uid)
+          : db.collection('events').doc(selectedEventId);
+        stopUserListener = eventRef.onSnapshot(eventDoc => {
+          if (!eventDoc.exists) return showGalleryError('Event was not found.');
+          const value = eventDoc.data();
+          if (!legacy && value.ownerId !== currentUser.uid) return showGalleryError('Event was not found.');
+          userData = legacy ? value : {
+            event_name: value.name,
+            photos_limit: value.photoQuota,
+            plan: value.planId,
+            expiresAt: value.expiresAt,
+            archived: value.status === 'archived' || Boolean(value.archivedAt)
+          };
           document.getElementById('eventNameInput').value = userData.event_name || '';
           updateStats();
-        }, () => showGalleryError('Unable to load gallery details.'));
+        }, () => showGalleryError('Unable to load event details.'));
 
         stopUploadsListener = db.collection('uploads')
-          .where('userId', '==', currentUser.uid)
+          .where(legacy ? 'userId' : 'eventId', '==', legacy ? currentUser.uid : selectedEventId)
           .onSnapshot(uploadsSnap => {
             uploads = uploadsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             uploads.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
@@ -914,6 +946,39 @@
         console.error('Dashboard load error:', e);
         showGalleryError('Unable to load the dashboard. Please refresh and try again.');
       }
+    }
+
+    async function loadEventList() {
+      document.getElementById('eventListPanel').style.display = 'block';
+      document.getElementById('eventManagement').style.display = 'none';
+      document.getElementById('ownerUploadNav').style.display = 'none';
+      const response = await authenticatedRequest('/api/events');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Unable to load events');
+      const list = document.getElementById('eventList');
+      list.replaceChildren();
+      if (!data.events.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'No events are available yet.';
+        return list.appendChild(empty);
+      }
+      data.events.forEach(event => {
+        const card = document.createElement('div');
+        card.style.cssText = 'border:1px solid #e5e7eb;border-radius:12px;padding:1rem;display:flex;justify-content:space-between;gap:1rem;align-items:center';
+        const details = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = event.name || 'My Event';
+        const meta = document.createElement('p');
+        const expiry = event.expiresAt ? new Date(event.expiresAt._seconds ? event.expiresAt._seconds * 1000 : event.expiresAt) : null;
+        meta.textContent = `${event.status || 'active'} · ${event.uploadCount ?? 0}/${event.photoQuota === 'unlimited' ? '∞' : event.photoQuota} uploads${expiry && !Number.isNaN(expiry.getTime()) ? ` · expires ${expiry.toLocaleDateString('en-ZA')}` : ''}`;
+        const open = document.createElement('a');
+        open.className = 'save-event-btn';
+        open.textContent = 'Manage';
+        open.href = `dashboard.html?event=${encodeURIComponent(event.id)}`;
+        details.append(title, meta);
+        card.append(details, open);
+        list.appendChild(card);
+      });
     }
 
     function showGalleryError(message) {
@@ -944,7 +1009,7 @@
         document.getElementById('statPlan').replaceChildren(planBadge);
         document.getElementById('statRemaining').textContent = remaining;
 
-        const expiryDate = userData.expiresAt ? userData.expiresAt.toDate() : null;
+        const expiryDate = userData.expiresAt ? (typeof userData.expiresAt.toDate === 'function' ? userData.expiresAt.toDate() : new Date(userData.expiresAt)) : null;
         const uploadsDisabled = userData.archived === true || (expiryDate && expiryDate <= new Date());
         document.getElementById('ownerUploadNav').disabled = uploadsDisabled;
         document.getElementById('ownerUploadButton').disabled = uploadsDisabled;
@@ -1023,7 +1088,7 @@
     }
 
     function inviteStorageKey() {
-      return `guest-upload-invite:${currentUser.uid}`;
+      return `guest-upload-invite:${selectedEventId}`;
     }
 
     async function authenticatedRequest(path, options = {}) {
@@ -1043,7 +1108,7 @@
       const expiryElement = document.getElementById('inviteExpiry');
       try {
         activeInviteToken = null;
-        const statusResponse = await authenticatedRequest('/api/guest-invites');
+        const statusResponse = await authenticatedRequest(`/api/guest-invites?eventId=${encodeURIComponent(selectedEventId)}`);
         const status = await statusResponse.json().catch(() => ({}));
         if (!statusResponse.ok) throw new Error(status.error || 'Unable to load invite status');
 
@@ -1080,7 +1145,7 @@
     async function rotateInvite() {
       if (!confirm('Create a new invite and revoke every current guest upload link?')) return;
       try {
-        const response = await authenticatedRequest('/api/guest-invites', { method: 'POST' });
+        const response = await authenticatedRequest('/api/guest-invites', { method: 'POST', body: JSON.stringify({ eventId: selectedEventId }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.token) throw new Error(data.error || 'Unable to rotate invite');
         activeInviteToken = data.token;
@@ -1096,7 +1161,7 @@
       try {
         const response = await authenticatedRequest('/api/guest-invites', {
           method: 'DELETE',
-          body: JSON.stringify({})
+          body: JSON.stringify({ eventId: selectedEventId })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Unable to revoke invite');
@@ -1158,7 +1223,11 @@
       const name = document.getElementById('eventNameInput').value.trim();
       if (!name) return;
       try {
-        await db.collection('users').doc(currentUser.uid).update({ event_name: name });
+        if (selectedEventId.startsWith('legacy_')) throw new Error('Migrate this legacy event before renaming it.');
+        const response = await authenticatedRequest(`/api/events/${encodeURIComponent(selectedEventId)}`, {
+          method: 'PATCH', body: JSON.stringify({ name })
+        });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Unable to rename event');
         document.getElementById('eventSaveMsg').style.display = 'block';
         setTimeout(() => document.getElementById('eventSaveMsg').style.display = 'none', 3000);
       } catch (e) {
@@ -1177,7 +1246,7 @@ async function deleteUpload(uploadId) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${idToken}`
       },
-      body: JSON.stringify({ uploadId })
+      body: JSON.stringify({ uploadId, eventId: selectedEventId })
     });
 
     if (!response.ok) {
@@ -1197,7 +1266,7 @@ async function deleteUpload(uploadId) {
       const button = document.getElementById('downloadAllBtn');
       button.disabled = true;
       try {
-        const response = await authenticatedRequest('/api/gallery/download');
+        const response = await authenticatedRequest(`/api/gallery/download?eventId=${encodeURIComponent(selectedEventId)}`);
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || 'Unable to download gallery');

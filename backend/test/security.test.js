@@ -9,6 +9,8 @@ process.env.CORS_ALLOWED_ORIGINS = 'https://fotoji.test';
 const state = {
   tokens: new Map(),
   users: new Map(),
+  events: new Map(),
+  event_entitlements: new Map(),
   uploads: new Map(),
   payments: new Map(),
   pending_payments: new Map(),
@@ -200,6 +202,7 @@ test('free registration for an existing account returns 409 without changing it'
 
 test('delete-upload uses stored publicId and rejects another user upload', async () => {
   state.tokens.set('owner-token', { uid: 'owner-1', email: 'owner@example.com' });
+  state.users.set('owner-1', { event_name: 'Legacy event', photos_limit: 5 });
   state.uploads.set('owned_upload', { userId: 'owner-1', publicId: 'stored/owned-asset' });
   state.uploads.set('other_upload', { userId: 'owner-2', publicId: 'stored/other-asset' });
 

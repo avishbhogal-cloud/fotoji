@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function admin() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+    }
+    function ownsEvent(eventId) {
+      return signedIn() &&
+        get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || admin());
+      allow write: if false;
+    }
+
+    match /events/{eventId} {
+      allow read: if signedIn() && (resource.data.ownerId == request.auth.uid || admin());
+      allow write: if false;
+    }
+
+    match /uploads/{uploadId} {
+      allow read: if admin() || (resource.data.eventId is string && ownsEvent(resource.data.eventId));
+      allow write: if false;
+    }
+
+    match /guest_upload_invites/{id} { allow read, write: if false; }
+    match /pending_uploads/{id} { allow read, write: if false; }
+    match /event_entitlements/{id} { allow read, write: if false; }
+    match /checkouts/{id} { allow read, write: if false; }
+    match /payments/{id} { allow read, write: if false; }
+    match /pending_payments/{id} { allow read, write: if false; }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

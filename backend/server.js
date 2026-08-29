@@ -54,7 +54,7 @@ app.use(cors({
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
     return callback(new Error('Origin not allowed by CORS'));
   },
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret', 'X-Guest-Token'],
   maxAge: 86400
 }));
@@ -216,8 +216,57 @@ function inviteExpiryFor(userData, now = new Date()) {
   return galleryExpiry && galleryExpiry < tokenExpiry ? galleryExpiry : tokenExpiry;
 }
 
-async function releaseExpiredReservations(ownerId, now = new Date()) {
-  const snapshot = await db.collection('pending_uploads').where('ownerId', '==', ownerId).get();
+function legacyEventId(ownerId) {
+  return `legacy_${ownerId}`;
+}
+
+function legacyEventFromUser(ownerId, userData) {
+  if (!userData || (!userData.event_name && userData.photos_limit === undefined)) return null;
+  return {
+    id: legacyEventId(ownerId),
+    ownerId,
+    name: userData.event_name || 'My Event',
+    status: userData.archived === true ? 'archived' : (galleryUnavailableReason(userData) ? 'expired' : 'active'),
+    planId: canonicalPlanId(userData.plan) || userData.plan || 'free',
+    photoQuota: userData.photos_limit,
+    uploadCount: null,
+    pendingUploadCount: Math.max(0, Number(userData.pending_upload_count) || 0),
+    createdAt: userData.createdAt || null,
+    expiresAt: userData.expiresAt || null,
+    archivedAt: userData.archivedAt || null,
+    legacy: true
+  };
+}
+
+function eventUnavailableReason(eventData, now = new Date()) {
+  if (eventData.status === 'archived' || eventData.archivedAt) return 'Event is archived';
+  if (eventData.status === 'expired') return 'Event has expired';
+  const expiresAt = toDate(eventData.expiresAt);
+  if (expiresAt && expiresAt <= now) return 'Event has expired';
+  return null;
+}
+
+async function resolveOwnedEvent(ownerId, requestedEventId, { allowLegacyDefault = true } = {}) {
+  const eventId = normalizeDocumentId(requestedEventId);
+  if (requestedEventId && !eventId) return { error: 'Invalid event ID', statusCode: 400 };
+  if (eventId && eventId !== legacyEventId(ownerId)) {
+    const eventDoc = await db.collection('events').doc(eventId).get();
+    if (!eventDoc.exists) return { error: 'Event not found', statusCode: 404 };
+    if (eventDoc.data().ownerId !== ownerId) return { error: 'Event not found', statusCode: 404 };
+    return { id: eventId, data: eventDoc.data(), ref: eventDoc.ref, legacy: false };
+  }
+
+  if (!allowLegacyDefault && !eventId) return { error: 'Event ID is required', statusCode: 400 };
+  const userDoc = await db.collection('users').doc(ownerId).get();
+  const legacy = userDoc.exists ? legacyEventFromUser(ownerId, userDoc.data()) : null;
+  if (!legacy || (eventId && eventId !== legacy.id)) return { error: 'Event not found', statusCode: 404 };
+  return { id: legacy.id, data: legacy, ref: userDoc.ref, legacy: true };
+}
+
+async function releaseExpiredReservations(event, now = new Date()) {
+  const snapshot = event.legacy
+    ? await db.collection('pending_uploads').where('ownerId', '==', event.data.ownerId).get()
+    : await db.collection('pending_uploads').where('eventId', '==', event.id).get();
   const expiredRefs = snapshot.docs
     .filter(doc => {
       const expiresAt = toDate(doc.data().expiresAt);
@@ -227,10 +276,10 @@ async function releaseExpiredReservations(ownerId, now = new Date()) {
     .slice(0, 400);
   if (expiredRefs.length === 0) return 0;
 
-  const userRef = db.collection('users').doc(ownerId);
+  const counterRef = event.ref;
   return db.runTransaction(async transaction => {
-    const userDoc = await transaction.get(userRef);
-    if (!userDoc.exists) return 0;
+    const eventDoc = await transaction.get(counterRef);
+    if (!eventDoc.exists) return 0;
 
     let released = 0;
     for (const ref of expiredRefs) {
@@ -251,16 +300,23 @@ async function releaseExpiredReservations(ownerId, now = new Date()) {
     }
 
     if (released > 0) {
-      const pendingCount = Math.max(0, Number(userDoc.data().pending_upload_count) || 0);
-      transaction.update(userRef, { pending_upload_count: Math.max(0, pendingCount - released) });
+      const counterField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
+      const pendingCount = Math.max(0, Number(eventDoc.data()[counterField]) || 0);
+      transaction.update(counterRef, { [counterField]: Math.max(0, pendingCount - released) });
     }
     return released;
   });
 }
 
-async function ownerInviteDocuments(ownerId) {
+async function ownerInviteDocuments(ownerId, eventId = null) {
   const snapshot = await db.collection('guest_upload_invites').where('ownerId', '==', ownerId).get();
-  return snapshot.docs;
+  return eventId
+    ? snapshot.docs.filter(doc => {
+      const storedEventId = doc.data().eventId ||
+        (doc.data().galleryId === ownerId ? legacyEventId(ownerId) : doc.data().galleryId);
+      return storedEventId === eventId;
+    })
+    : snapshot.docs;
 }
 
 function activeInviteData(doc, now = new Date()) {
@@ -351,8 +407,7 @@ async function requireUploadPrincipal(req, res, next) {
       const decodedToken = await admin.auth().verifyIdToken(idToken);
       req.uploadPrincipal = {
         type: 'owner',
-        ownerId: decodedToken.uid,
-        galleryId: decodedToken.uid
+        ownerId: decodedToken.uid
       };
       return next();
     }
@@ -374,14 +429,16 @@ async function requireUploadPrincipal(req, res, next) {
       return res.status(401).json({ error: 'Guest upload link has expired' });
     }
 
-    if (!normalizeDocumentId(invite.ownerId) || invite.galleryId !== invite.ownerId) {
+    const inviteEventId = normalizeDocumentId(invite.eventId ||
+      (invite.galleryId === invite.ownerId ? legacyEventId(invite.ownerId) : invite.galleryId));
+    if (!normalizeDocumentId(invite.ownerId) || !inviteEventId) {
       return res.status(401).json({ error: 'Invalid guest upload link' });
     }
 
     req.uploadPrincipal = {
       type: 'guest',
       ownerId: invite.ownerId,
-      galleryId: invite.galleryId,
+      eventId: inviteEventId,
       inviteHash: tokenHash,
       inviteExpiresAt: expiresAt
     };
@@ -397,10 +454,142 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// ==================== OWNER EVENTS ====================
+app.get('/api/events', requireAuth, async (req, res) => {
+  try {
+    const ownerId = req.user.uid;
+    const [eventsSnap, userDoc] = await Promise.all([
+      db.collection('events').where('ownerId', '==', ownerId).get(),
+      db.collection('users').doc(ownerId).get()
+    ]);
+    const events = eventsSnap.docs.map(doc => {
+      const data = doc.data();
+      const unavailable = eventUnavailableReason(data);
+      return {
+        id: doc.id,
+        ...data,
+        status: unavailable === 'Event has expired' ? 'expired' : data.status,
+        legacy: false
+      };
+    });
+    const migratedLegacyId = legacyEventId(ownerId);
+    if (!events.some(event => event.id === migratedLegacyId) && userDoc.exists) {
+      const legacy = legacyEventFromUser(ownerId, userDoc.data());
+      if (legacy) events.push(legacy);
+    }
+    events.sort((left, right) => (toDate(right.createdAt)?.getTime() || 0) - (toDate(left.createdAt)?.getTime() || 0));
+    res.json({ events });
+  } catch (error) {
+    console.error('❌ Event list error:', error);
+    sendInternalError(res, 'Unable to load events');
+  }
+});
+
+app.get('/api/events/:eventId', requireAuth, async (req, res) => {
+  try {
+    const event = await resolveOwnedEvent(req.user.uid, req.params.eventId);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    const uploadsSnap = event.legacy
+      ? await db.collection('uploads').where('userId', '==', req.user.uid).get()
+      : await db.collection('uploads').where('eventId', '==', event.id).get();
+    const unavailable = eventUnavailableReason(event.data);
+    res.json({ event: {
+      id: event.id,
+      ...event.data,
+      status: unavailable === 'Event has expired' ? 'expired' : event.data.status,
+      uploadCount: uploadsSnap.size,
+      legacy: event.legacy
+    } });
+  } catch (error) {
+    console.error('❌ Event detail error:', error);
+    sendInternalError(res, 'Unable to load event');
+  }
+});
+
+app.post('/api/events', requireAuth, async (req, res) => {
+  const name = normalizeText(req.body.name, 120, { required: true });
+  const entitlementId = normalizePaymentId(req.body.entitlementId);
+  if (!name || !entitlementId) return res.status(400).json({ error: 'Valid event name and entitlement are required' });
+  try {
+    const ownerId = req.user.uid;
+    const entitlementRef = db.collection('event_entitlements').doc(entitlementId);
+    const eventId = crypto.randomBytes(18).toString('base64url');
+    const eventRef = db.collection('events').doc(eventId);
+    let eventResult;
+    await db.runTransaction(async transaction => {
+      const entitlementDoc = await transaction.get(entitlementRef);
+      if (!entitlementDoc.exists || entitlementDoc.data().ownerId !== ownerId) {
+        const error = new Error('Event entitlement not found');
+        error.statusCode = 404;
+        throw error;
+      }
+      const entitlement = entitlementDoc.data();
+      if (entitlement.status !== 'available') {
+        const error = new Error('Event entitlement has already been used');
+        error.statusCode = 409;
+        throw error;
+      }
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + entitlement.activeDays * 24 * 60 * 60 * 1000);
+      eventResult = {
+        ownerId,
+        name,
+        status: 'active',
+        planId: entitlement.planId,
+        photoQuota: entitlement.photoQuota,
+        uploadCount: 0,
+        pendingUploadCount: 0,
+        entitlementId,
+        paymentCheckoutId: entitlement.checkoutId || null,
+        createdAt: admin.firestore.Timestamp.fromDate(now),
+        updatedAt: admin.firestore.Timestamp.fromDate(now),
+        expiresAt: admin.firestore.Timestamp.fromDate(expiresAt)
+      };
+      transaction.set(eventRef, eventResult);
+      transaction.update(entitlementRef, {
+        status: 'consumed',
+        eventId,
+        consumedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    res.status(201).json({ event: { id: eventId, ...eventResult } });
+  } catch (error) {
+    console.error('❌ Event creation error:', error);
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+    sendInternalError(res, 'Unable to create event');
+  }
+});
+
+app.patch('/api/events/:eventId', requireAuth, async (req, res) => {
+  const name = req.body.name === undefined ? undefined : normalizeText(req.body.name, 120, { required: true });
+  const action = req.body.action === undefined ? undefined : normalizeText(req.body.action, 20, { required: true });
+  if (name === null || (action !== undefined && action !== 'archive')) {
+    return res.status(400).json({ error: 'Invalid event update' });
+  }
+  try {
+    const event = await resolveOwnedEvent(req.user.uid, req.params.eventId, { allowLegacyDefault: false });
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    if (event.legacy) return res.status(409).json({ error: 'Migrate this legacy event before updating it' });
+    const update = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+    if (name !== undefined) update.name = name;
+    if (action === 'archive') {
+      update.status = 'archived';
+      update.archivedAt = admin.firestore.FieldValue.serverTimestamp();
+    }
+    await event.ref.update(update);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('❌ Event update error:', error);
+    sendInternalError(res, 'Unable to update event');
+  }
+});
+
 // ==================== GUEST UPLOAD INVITES ====================
 app.get('/api/guest-invites', requireAuth, async (req, res) => {
   try {
-    const activeInvites = (await ownerInviteDocuments(req.user.uid))
+    const event = await resolveOwnedEvent(req.user.uid, req.query.eventId);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    const activeInvites = (await ownerInviteDocuments(req.user.uid, event.id))
       .map(activeInviteData)
       .filter(Boolean)
       .sort((left, right) => right.expiresAt - left.expiresAt);
@@ -419,30 +608,35 @@ app.get('/api/guest-invites', requireAuth, async (req, res) => {
 app.post('/api/guest-invites', requireAuth, async (req, res) => {
   try {
     const ownerId = req.user.uid;
+    const event = await resolveOwnedEvent(ownerId, req.body.eventId);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    const unavailable = eventUnavailableReason(event.data);
+    if (unavailable) return res.status(403).json({ error: unavailable });
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashInviteToken(token);
-    const userRef = db.collection('users').doc(ownerId);
     const inviteRef = db.collection('guest_upload_invites').doc(tokenHash);
-    const existingInviteDocs = await ownerInviteDocuments(ownerId);
+    const existingInviteDocs = await ownerInviteDocuments(ownerId, event.id);
     let inviteResult;
 
     await db.runTransaction(async transaction => {
-      const userDoc = await transaction.get(userRef);
-      if (!userDoc.exists) {
-        const error = new Error('User not found');
+      const eventDoc = await transaction.get(event.ref);
+      if (!eventDoc.exists) {
+        const error = new Error('Event not found');
         error.statusCode = 404;
         throw error;
       }
 
-      const userData = userDoc.data();
-      const unavailable = galleryUnavailableReason(userData);
-      if (unavailable) {
-        const error = new Error(unavailable);
+      const currentEvent = event.legacy
+        ? legacyEventFromUser(ownerId, eventDoc.data())
+        : { id: event.id, ...eventDoc.data() };
+      const currentUnavailable = eventUnavailableReason(currentEvent);
+      if (currentUnavailable) {
+        const error = new Error(currentUnavailable);
         error.statusCode = 403;
         throw error;
       }
 
-      const expiresAt = inviteExpiryFor(userData);
+      const expiresAt = inviteExpiryFor(currentEvent);
       for (const existingDoc of existingInviteDocs) {
         if (activeInviteData(existingDoc)) {
           transaction.update(existingDoc.ref, {
@@ -454,18 +648,18 @@ app.post('/api/guest-invites', requireAuth, async (req, res) => {
       }
       transaction.set(inviteRef, {
         ownerId,
-        galleryId: ownerId,
-        eventName: userData.event_name || 'My Event',
+        eventId: event.id,
+        eventName: currentEvent.name || currentEvent.event_name || 'My Event',
         expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
         revoked: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
-      inviteResult = { expiresAt, eventName: userData.event_name || 'My Event' };
+      inviteResult = { expiresAt, eventName: currentEvent.name || currentEvent.event_name || 'My Event' };
     });
 
     res.status(201).json({
       token,
-      galleryId: ownerId,
+      eventId: event.id,
       eventName: inviteResult.eventName,
       expiresAt: inviteResult.expiresAt.toISOString()
     });
@@ -492,7 +686,9 @@ app.delete('/api/guest-invites', requireAuth, async (req, res) => {
       }
       inviteDocs = [inviteDoc];
     } else {
-      inviteDocs = await ownerInviteDocuments(req.user.uid);
+      const event = await resolveOwnedEvent(req.user.uid, req.body.eventId);
+      if (event.error) return res.status(event.statusCode).json({ error: event.error });
+      inviteDocs = await ownerInviteDocuments(req.user.uid, event.id);
     }
 
     const activeDocs = inviteDocs.filter(doc => activeInviteData(doc));
@@ -512,25 +708,34 @@ app.delete('/api/guest-invites', requireAuth, async (req, res) => {
   }
 });
 
+async function eventForUploadRequest(req) {
+  const requestedEventId = req.uploadPrincipal.type === 'guest'
+    ? req.uploadPrincipal.eventId
+    : req.body.eventId;
+  const event = await resolveOwnedEvent(req.uploadPrincipal.ownerId, requestedEventId);
+  if (!event.error) req.uploadPrincipal.eventId = event.id;
+  return event;
+}
+
 app.post('/api/guest-upload/session', requireUploadPrincipal, async (req, res) => {
   try {
-    const { ownerId, galleryId, type } = req.uploadPrincipal;
-    await releaseExpiredReservations(ownerId);
-    const userDoc = await db.collection('users').doc(ownerId).get();
-    if (!userDoc.exists) return res.status(404).json({ error: 'Gallery not found' });
-
-    const userData = userDoc.data();
-    const unavailable = galleryUnavailableReason(userData);
+    const { type } = req.uploadPrincipal;
+    const event = await eventForUploadRequest(req);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    await releaseExpiredReservations(event);
+    const unavailable = eventUnavailableReason(event.data);
     if (unavailable) return res.status(403).json({ error: unavailable });
 
-    const uploadsSnap = await db.collection('uploads').where('userId', '==', ownerId).get();
+    const uploadsSnap = event.legacy
+      ? await db.collection('uploads').where('userId', '==', event.data.ownerId).get()
+      : await db.collection('uploads').where('eventId', '==', event.id).get();
     res.json({
       authorized: true,
       principalType: type,
-      galleryId,
-      eventName: userData.event_name || 'My Event',
+      eventId: event.id,
+      eventName: event.data.name || 'My Event',
       uploadsUsed: uploadsSnap.size,
-      photosLimit: userData.photos_limit
+      photosLimit: event.data.photoQuota
     });
   } catch (error) {
     console.error('❌ Guest upload session error:', error);
@@ -549,34 +754,39 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
     if (!fileSize) return res.status(400).json({ error: 'File size is invalid or exceeds 50MB' });
     if (!fileName) return res.status(400).json({ error: 'Invalid file name' });
 
-    const { ownerId, galleryId, type, inviteHash } = req.uploadPrincipal;
-    await releaseExpiredReservations(ownerId);
-    const uploadsSnap = await db.collection('uploads').where('userId', '==', ownerId).get();
+    const { ownerId, type, inviteHash } = req.uploadPrincipal;
+    const event = await eventForUploadRequest(req);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    await releaseExpiredReservations(event);
+    const uploadsSnap = event.legacy
+      ? await db.collection('uploads').where('userId', '==', ownerId).get()
+      : await db.collection('uploads').where('eventId', '==', event.id).get();
     const reservationId = crypto.randomBytes(18).toString('base64url');
-    const folder = `events-in/${ownerId}`;
+    const folder = event.legacy ? `events-in/${ownerId}` : `events-in/${ownerId}/${event.id}`;
     const expectedPublicId = `${folder}/${reservationId}`;
     const reservationRef = db.collection('pending_uploads').doc(reservationId);
-    const userRef = db.collection('users').doc(ownerId);
+    const counterRef = event.ref;
     const reservationExpiresAt = new Date(Date.now() + UPLOAD_RESERVATION_MINUTES * 60 * 1000);
 
     await db.runTransaction(async transaction => {
-      const userDoc = await transaction.get(userRef);
-      if (!userDoc.exists) {
-        const error = new Error('Gallery not found');
+      const eventDoc = await transaction.get(counterRef);
+      if (!eventDoc.exists) {
+        const error = new Error('Event not found');
         error.statusCode = 404;
         throw error;
       }
 
-      const userData = userDoc.data();
-      const unavailable = galleryUnavailableReason(userData);
+      const eventData = event.legacy ? legacyEventFromUser(ownerId, eventDoc.data()) : eventDoc.data();
+      const unavailable = eventUnavailableReason(eventData);
       if (unavailable) {
         const error = new Error(unavailable);
         error.statusCode = 403;
         throw error;
       }
 
-      const pendingCount = Math.max(0, Number(userData.pending_upload_count) || 0);
-      const photosLimit = userData.photos_limit;
+      const pendingField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
+      const pendingCount = Math.max(0, Number(eventDoc.data()[pendingField]) || 0);
+      const photosLimit = eventData.photoQuota;
       if (photosLimit !== 'unlimited' && uploadsSnap.size + pendingCount >= photosLimit) {
         const error = new Error(`Upload limit reached (${photosLimit} photos)`);
         error.statusCode = 403;
@@ -585,7 +795,7 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
 
       transaction.set(reservationRef, {
         ownerId,
-        galleryId,
+        eventId: event.id,
         principalType: type,
         inviteHash: inviteHash || null,
         expectedPublicId,
@@ -596,7 +806,7 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
         expiresAt: admin.firestore.Timestamp.fromDate(reservationExpiresAt),
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
-      transaction.update(userRef, { pending_upload_count: pendingCount + 1 });
+      transaction.update(counterRef, { [pendingField]: pendingCount + 1 });
     });
 
     const timestamp = Math.round(new Date().getTime() / 1000);
@@ -628,7 +838,10 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
 });
 
 function principalMatchesReservation(principal, reservation) {
-  if (reservation.ownerId !== principal.ownerId || reservation.galleryId !== principal.galleryId) return false;
+  const reservationEventId = reservation.eventId ||
+    (reservation.galleryId === reservation.ownerId ? legacyEventId(reservation.ownerId) : reservation.galleryId);
+  const principalEventId = principal.eventId || reservationEventId;
+  if (reservation.ownerId !== principal.ownerId || reservationEventId !== principalEventId) return false;
   if (reservation.principalType === 'owner') return principal.type === 'owner';
   return principal.type === 'guest' && reservation.inviteHash === principal.inviteHash;
 }
@@ -654,11 +867,13 @@ async function cleanupExpectedOrphan(reservationRef, reservation, publicId) {
     if (current.data().expectedPublicId !== publicId || current.data().ownerId !== reservation.ownerId) return false;
 
     await cloudinary.uploader.destroy(publicId, { resource_type: 'image', invalidate: true });
-    const userRef = db.collection('users').doc(reservation.ownerId);
+    const reservationEventId = reservation.eventId || legacyEventId(reservation.ownerId);
+    const event = await resolveOwnedEvent(reservation.ownerId, reservationEventId);
+    if (event.error) return false;
     await db.runTransaction(async transaction => {
-      const [freshReservation, userDoc] = await Promise.all([
+      const [freshReservation, eventDoc] = await Promise.all([
         transaction.get(reservationRef),
-        transaction.get(userRef)
+        transaction.get(event.ref)
       ]);
       if (!freshReservation.exists || freshReservation.data().status !== 'pending') return;
       transaction.update(reservationRef, {
@@ -666,9 +881,10 @@ async function cleanupExpectedOrphan(reservationRef, reservation, publicId) {
         failedAt: admin.firestore.FieldValue.serverTimestamp(),
         orphanCleanupAttempted: true
       });
-      if (userDoc.exists) {
-        const pendingCount = Math.max(0, Number(userDoc.data().pending_upload_count) || 0);
-        transaction.update(userRef, { pending_upload_count: Math.max(0, pendingCount - 1) });
+      if (eventDoc.exists) {
+        const pendingField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
+        const pendingCount = Math.max(0, Number(eventDoc.data()[pendingField]) || 0);
+        transaction.update(event.ref, { [pendingField]: Math.max(0, pendingCount - 1) });
       }
     });
     return true;
@@ -694,6 +910,8 @@ app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
     if (!reservationDoc.exists) return res.status(404).json({ error: 'Upload reservation not found' });
 
     const reservation = reservationDoc.data();
+    const event = await eventForUploadRequest(req);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
     if (!principalMatchesReservation(req.uploadPrincipal, reservation)) {
       return res.status(403).json({ error: 'Upload reservation does not belong to this gallery' });
     }
@@ -726,28 +944,33 @@ app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
 
     const uploadId = crypto.randomBytes(18).toString('base64url');
     const uploadRef = db.collection('uploads').doc(uploadId);
-    const userRef = db.collection('users').doc(reservation.ownerId);
+    const counterRef = event.ref;
 
     await db.runTransaction(async transaction => {
-      const [freshReservation, userDoc] = await Promise.all([
+      const [freshReservation, eventDoc] = await Promise.all([
         transaction.get(reservationRef),
-        transaction.get(userRef)
+        transaction.get(counterRef)
       ]);
       if (!freshReservation.exists || freshReservation.data().status !== 'pending') {
         const error = new Error('Upload reservation has already been used');
         error.statusCode = 409;
         throw error;
       }
-      if (!userDoc.exists || galleryUnavailableReason(userDoc.data())) {
-        const error = new Error('Gallery is no longer accepting uploads');
+      const currentEvent = eventDoc.exists
+        ? (event.legacy ? legacyEventFromUser(reservation.ownerId, eventDoc.data()) : eventDoc.data())
+        : null;
+      if (!currentEvent || eventUnavailableReason(currentEvent)) {
+        const error = new Error('Event is no longer accepting uploads');
         error.statusCode = 403;
         throw error;
       }
 
-      const pendingCount = Math.max(0, Number(userDoc.data().pending_upload_count) || 0);
+      const pendingField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
+      const uploadCountField = event.legacy ? null : 'uploadCount';
+      const pendingCount = Math.max(0, Number(eventDoc.data()[pendingField]) || 0);
       transaction.set(uploadRef, {
         userId: reservation.ownerId,
-        galleryId: reservation.galleryId,
+        eventId: event.id,
         url: resource.secure_url,
         publicId: resource.public_id,
         name: reservation.fileName,
@@ -763,7 +986,9 @@ app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
         uploadId,
         committedAt: admin.firestore.FieldValue.serverTimestamp()
       });
-      transaction.update(userRef, { pending_upload_count: Math.max(0, pendingCount - 1) });
+      const counterUpdate = { [pendingField]: Math.max(0, pendingCount - 1) };
+      if (uploadCountField) counterUpdate[uploadCountField] = Math.max(0, Number(eventDoc.data().uploadCount) || 0) + 1;
+      transaction.update(counterRef, counterUpdate);
     });
 
     res.json({ success: true, uploadId });
@@ -785,7 +1010,7 @@ app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
 app.delete('/api/delete-upload', requireAuth, async (req, res) => {
   try {
     const uploadId = normalizeDocumentId(req.body.uploadId);
-    const userId = req.user.uid;
+    const ownerId = req.user.uid;
 
     if (!uploadId) {
       return res.status(400).json({ error: 'Invalid upload ID' });
@@ -793,9 +1018,15 @@ app.delete('/api/delete-upload', requireAuth, async (req, res) => {
 
     // Verify the upload belongs to this user
     const uploadDoc = await db.collection('uploads').doc(uploadId).get();
-    if (!uploadDoc.exists || uploadDoc.data().userId !== userId) {
+    if (!uploadDoc.exists) {
       return res.status(403).json({ error: 'Unauthorized' });
     }
+    const upload = uploadDoc.data();
+    const uploadEventId = upload.eventId || legacyEventId(upload.userId);
+    const requestedEventId = req.body.eventId || uploadEventId;
+    if (requestedEventId !== uploadEventId) return res.status(403).json({ error: 'Unauthorized' });
+    const event = await resolveOwnedEvent(ownerId, requestedEventId);
+    if (event.error || upload.userId !== ownerId) return res.status(403).json({ error: 'Unauthorized' });
 
     // Delete from Cloudinary
     const storedPublicId = uploadDoc.data().publicId;
@@ -807,6 +1038,14 @@ app.delete('/api/delete-upload', requireAuth, async (req, res) => {
 
     // Delete from Firestore
     await db.collection('uploads').doc(uploadId).delete();
+    if (!event.legacy) {
+      await db.runTransaction(async transaction => {
+        const eventDoc = await transaction.get(event.ref);
+        if (eventDoc.exists) {
+          transaction.update(event.ref, { uploadCount: Math.max(0, Number(eventDoc.data().uploadCount) || 0) - 1 });
+        }
+      });
+    }
 
     res.json({ success: true });
 
@@ -820,12 +1059,12 @@ app.delete('/api/delete-upload', requireAuth, async (req, res) => {
 app.get('/api/gallery/download', requireAuth, downloadLimiter, async (req, res) => {
   try {
     const ownerId = req.user.uid;
-    await releaseExpiredReservations(ownerId);
-    const [userDoc, uploadsSnap] = await Promise.all([
-      db.collection('users').doc(ownerId).get(),
-      db.collection('uploads').where('userId', '==', ownerId).get()
-    ]);
-    if (!userDoc.exists) return res.status(404).json({ error: 'Gallery not found' });
+    const event = await resolveOwnedEvent(ownerId, req.query.eventId);
+    if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    await releaseExpiredReservations(event);
+    const uploadsSnap = event.legacy
+      ? await db.collection('uploads').where('userId', '==', ownerId).get()
+      : await db.collection('uploads').where('eventId', '==', event.id).get();
     if (uploadsSnap.size === 0) return res.status(404).json({ error: 'Gallery has no media to download' });
     if (uploadsSnap.size > MAX_ARCHIVE_FILES) {
       return res.status(413).json({ error: `Gallery archive is limited to ${MAX_ARCHIVE_FILES} files` });
@@ -836,8 +1075,8 @@ app.get('/api/gallery/download', requireAuth, downloadLimiter, async (req, res) 
     for (const [index, uploadDoc] of uploadsSnap.docs.entries()) {
       const upload = uploadDoc.data();
       const publicId = normalizeText(upload.publicId, 300, { required: true });
-      const ownerFolder = `events-in/${ownerId}/`;
-      const archivedOwnerFolder = `events-in-archive/${ownerId}/`;
+      const ownerFolder = event.legacy ? `events-in/${ownerId}/` : `events-in/${ownerId}/${event.id}/`;
+      const archivedOwnerFolder = event.legacy ? `events-in-archive/${ownerId}/` : `events-in-archive/${ownerId}/${event.id}/`;
       if (!publicId || (!publicId.startsWith(ownerFolder) && !publicId.startsWith(archivedOwnerFolder))) {
         return res.status(409).json({ error: 'Gallery contains an invalid media record' });
       }
@@ -926,19 +1165,31 @@ app.post('/api/register', registrationLimiter, async (req, res) => {
     const userId = newUser.uid;
     console.log(`✅ New free user created: ${email}`);
 
+    const eventId = crypto.randomBytes(18).toString('base64url');
+    const now = new Date();
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
     await db.collection('users').doc(userId).set({
-  email,
-  plan,
-  photos_limit: getPhotoLimit(plan),
-  event_name: eventName || 'My Event',
-  createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),  // <-- added
-  isAdmin: false
-}, { merge: true });
+      email,
+      createdAt: admin.firestore.Timestamp.fromDate(now),
+      defaultEventId: eventId,
+      isAdmin: false
+    }, { merge: true });
+    await db.collection('events').doc(eventId).create({
+      ownerId: userId,
+      name: eventName || 'My Event',
+      status: 'active',
+      planId: 'free',
+      photoQuota: PLAN_CATALOGUE.free.photoQuota,
+      uploadCount: 0,
+      pendingUploadCount: 0,
+      createdAt: admin.firestore.Timestamp.fromDate(now),
+      updatedAt: admin.firestore.Timestamp.fromDate(now),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+      entitlementId: `free_${userId}`
+    });
 
-    res.json({ success: true, userId });
+    res.json({ success: true, userId, eventId });
 
   } catch (error) {
     console.error('❌ Free registration error:', error);
@@ -1107,6 +1358,7 @@ app.post('/api/payfast-notify', async (req, res) => {
     }
     const now = new Date();
     const activationExpiresAt = new Date(now.getTime() + checkout.activeDays * 24 * 60 * 60 * 1000);
+    const proposedEventId = crypto.randomBytes(18).toString('base64url');
     await db.runTransaction(async transaction => {
       const fresh = await transaction.get(checkoutRef);
       if (fresh.data().status === 'pending') {
@@ -1114,11 +1366,17 @@ app.post('/api/payfast-notify', async (req, res) => {
           status: 'paid',
           paidAt: admin.firestore.Timestamp.fromDate(now),
           activationExpiresAt: admin.firestore.Timestamp.fromDate(activationExpiresAt),
+          eventId: proposedEventId,
           payFastPaymentId: normalizeText(req.body.pf_payment_id, 100) || null
         });
+      } else if (['paid', 'provisioning'].includes(fresh.data().status) && !fresh.data().eventId) {
+        transaction.update(checkoutRef, { eventId: proposedEventId });
       }
     });
     await checkoutRef.update({ status: 'provisioning', provisioningAt: admin.firestore.FieldValue.serverTimestamp() });
+    const provisioningCheckoutDoc = await checkoutRef.get();
+    const provisionedEventId = provisioningCheckoutDoc.data().eventId;
+    if (!normalizeDocumentId(provisionedEventId)) throw new Error('Checkout event provisioning state is invalid');
 
     let firebaseUser;
     let existingAccount = true;
@@ -1132,20 +1390,19 @@ app.post('/api/payfast-notify', async (req, res) => {
 
     const userRef = db.collection('users').doc(firebaseUser.uid);
     const paymentRef = db.collection('payments').doc(checkoutId);
+    const eventRef = db.collection('events').doc(provisionedEventId);
+    const entitlementRef = db.collection('event_entitlements').doc(checkoutId);
     await db.runTransaction(async transaction => {
-      const [freshCheckout, currentUserDoc] = await Promise.all([
+      const [freshCheckout, currentUserDoc, currentEventDoc] = await Promise.all([
         transaction.get(checkoutRef),
-        transaction.get(userRef)
+        transaction.get(userRef),
+        transaction.get(eventRef)
       ]);
       if (freshCheckout.data().status === 'completed') return;
       const currentCheckout = freshCheckout.data();
       const userUpdate = {
         email: checkout.email,
-        plan: checkout.planId,
-        photos_limit: checkout.photoQuota,
-        event_name: checkout.eventName,
-        expiresAt: currentCheckout.activationExpiresAt,
-        archived: false,
+        defaultEventId: provisionedEventId,
         paymentCheckoutId: checkoutId,
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       };
@@ -1154,18 +1411,46 @@ app.post('/api/payfast-notify', async (req, res) => {
         userUpdate.isAdmin = false;
       }
       transaction.set(userRef, userUpdate, { merge: true });
+      if (!currentEventDoc.exists) {
+        transaction.set(eventRef, {
+          ownerId: firebaseUser.uid,
+          name: checkout.eventName,
+          status: 'active',
+          planId: checkout.planId,
+          photoQuota: checkout.photoQuota,
+          uploadCount: 0,
+          pendingUploadCount: 0,
+          entitlementId: checkoutId,
+          paymentCheckoutId: checkoutId,
+          createdAt: currentCheckout.paidAt,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          expiresAt: currentCheckout.activationExpiresAt
+        });
+      }
+      transaction.set(entitlementRef, {
+        ownerId: firebaseUser.uid,
+        checkoutId,
+        planId: checkout.planId,
+        photoQuota: checkout.photoQuota,
+        activeDays: checkout.activeDays,
+        status: 'consumed',
+        eventId: provisionedEventId,
+        consumedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
       transaction.set(paymentRef, {
         reference: checkoutId,
         email: checkout.email,
         amount: checkout.expectedAmountCents,
         status: 'success',
         userId: firebaseUser.uid,
+        eventId: provisionedEventId,
         plan: checkout.planId,
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
       transaction.update(checkoutRef, {
         status: 'completed',
         userId: firebaseUser.uid,
+        eventId: provisionedEventId,
         completedAt: admin.firestore.FieldValue.serverTimestamp()
       });
     });
@@ -1385,7 +1670,7 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
 });
 
 // ==================== SEND REMINDER EMAILS (3 days before expiry) ====================
-// Called daily by cron — sends reminder to users expiring in 3 days
+// Called daily by cron — sends reminders for explicit events expiring in 3 days.
 app.get('/api/cron/send-reminders', async (req, res) => {
   // Verify cron secret so only cron-job.org can trigger this
   const secret = req.headers['x-cron-secret'] || req.query.secret;
@@ -1398,18 +1683,20 @@ app.get('/api/cron/send-reminders', async (req, res) => {
     const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     const in4Days = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000);
 
-    // Find users expiring in the next 3-4 days
-    const snap = await db.collection('users')
+    const snap = await db.collection('events')
       .where('expiresAt', '>=', admin.firestore.Timestamp.fromDate(in3Days))
       .where('expiresAt', '<=', admin.firestore.Timestamp.fromDate(in4Days))
       .get();
 
     let sent = 0;
     for (const doc of snap.docs) {
-      const user = doc.data();
-      if (!user.email || !user.expiresAt) continue;
+      const event = doc.data();
+      if (!event.ownerId || !event.expiresAt || event.status === 'archived') continue;
+      const userDoc = await db.collection('users').doc(event.ownerId).get();
+      const user = userDoc.exists ? userDoc.data() : {};
+      if (!user.email) continue;
 
-      const expiry = user.expiresAt.toDate().toLocaleDateString('en-ZA');
+      const expiry = toDate(event.expiresAt).toLocaleDateString('en-ZA');
       await sendEmail(
         user.email,
         'Your Events In gallery expires in 3 days — download your photos!',
@@ -1418,9 +1705,9 @@ app.get('/api/cron/send-reminders', async (req, res) => {
           <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
           <h2 style="color:#1e3a8a;">Your gallery expires on ${expiry}</h2>
           <p style="color:#4b5563;">Hi there,</p>
-          <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${user.event_name || 'your event'}</strong> will expire in <strong>3 days</strong> on <strong>${expiry}</strong>.</p>
+          <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> will expire in <strong>3 days</strong> on <strong>${expiry}</strong>.</p>
           <p style="color:#4b5563;">Please log in and download your photos as a ZIP before they are removed.</p>
-          <a href="https://events-in-2ff62.web.app/dashboard.html" 
+          <a href="https://events-in-2ff62.web.app/dashboard.html?event=${encodeURIComponent(doc.id)}"
              style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
             Download My Photos
           </a>
@@ -1441,7 +1728,7 @@ app.get('/api/cron/send-reminders', async (req, res) => {
 });
 
 // ==================== PROCESS EXPIRED GALLERIES ====================
-// Called daily by cron — archives images to admin folder, deletes user uploads
+// Called daily by cron — archives media for expired explicit events.
 app.get('/api/cron/process-expired', async (req, res) => {
   const secret = req.headers['x-cron-secret'] || req.query.secret;
   if (secret !== process.env.CRON_SECRET) {
@@ -1451,27 +1738,24 @@ app.get('/api/cron/process-expired', async (req, res) => {
   try {
     const now = new Date();
 
-    // Find all expired users (expiresAt in the past, plan not free)
-    const usersSnap = await db.collection('users')
+    const eventsSnap = await db.collection('events')
       .where('expiresAt', '<=', admin.firestore.Timestamp.fromDate(now))
-      .where('plan', '!=', 'free')
       .get();
 
     let processed = 0;
     let archived = 0;
     let errors = 0;
 
-    for (const userDoc of usersSnap.docs) {
-      const user = userDoc.data();
-      const userId = userDoc.id;
+    for (const eventDoc of eventsSnap.docs) {
+      const event = eventDoc.data();
+      const eventId = eventDoc.id;
+      const userId = event.ownerId;
 
-      // Skip if already archived
-      if (user.archived) continue;
+      if (!userId || event.planId === 'free' || event.status === 'archived' || event.archivedAt) continue;
 
       try {
-        // Get all uploads for this user
         const uploadsSnap = await db.collection('uploads')
-          .where('userId', '==', userId)
+          .where('eventId', '==', eventId)
           .get();
 
         for (const uploadDoc of uploadsSnap.docs) {
@@ -1480,7 +1764,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
 
           try {
             // Move image to archive folder in Cloudinary
-            const archiveFolder = `events-in-archive/${userId}`;
+            const archiveFolder = `events-in-archive/${userId}/${eventId}`;
             const newPublicId = `${archiveFolder}/${upload.publicId.split('/').pop()}`;
 
             await cloudinary.uploader.rename(upload.publicId, newPublicId, {
@@ -1489,10 +1773,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
             });
 
             // Update Firestore record with new archived URL
-            const newUrl = upload.url.replace(
-              `events-in/${userId}`,
-              archiveFolder
-            );
+            const newUrl = String(upload.url || '').replace(`events-in/${userId}/${eventId}`, archiveFolder);
             await uploadDoc.ref.update({
               publicId: newPublicId,
               url: newUrl,
@@ -1507,13 +1788,13 @@ app.get('/api/cron/process-expired', async (req, res) => {
           }
         }
 
-        // Mark user as archived
-        await userDoc.ref.update({
-          archived: true,
+        await eventDoc.ref.update({
+          status: 'archived',
           archivedAt: admin.firestore.FieldValue.serverTimestamp()
         });
 
-        // Send expiry notification email
+        const userDoc = await db.collection('users').doc(userId).get();
+        const user = userDoc.exists ? userDoc.data() : {};
         if (user.email) {
           await sendEmail(
             user.email,
@@ -1523,7 +1804,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
               <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
               <h2 style="color:#1e3a8a;">Your gallery has expired</h2>
               <p style="color:#4b5563;">Hi there,</p>
-              <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${user.event_name || 'your event'}</strong> has now expired and your photos have been archived.</p>
+              <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> has now expired and your photos have been archived.</p>
               <p style="color:#4b5563;">If you still need access to your photos, please contact us and we can assist.</p>
               <p style="color:#4b5563;">Want to start a new event? You can register again at any time.</p>
               <a href="https://events-in-2ff62.web.app/pricing.html"
@@ -1538,7 +1819,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
 
         processed++;
       } catch (userErr) {
-        console.error(`❌ Failed to process user ${userId}:`, userErr.message);
+        console.error(`❌ Failed to process event ${eventId}:`, userErr.message);
         errors++;
       }
     }
@@ -1602,32 +1883,45 @@ app.post('/api/admin/create-event', async (req, res) => {
 
   try {
     let userId;
+    let newAccount = false;
     try {
       const existingUser = await admin.auth().getUserByEmail(email);
       userId = existingUser.uid;
     } catch {
       const newUser = await admin.auth().createUser({ email, password, emailVerified: false });
       userId = newUser.uid;
+      newAccount = true;
     }
 
     const planDays = getPlanDays(plan);
     const expiresAt = planDays > 0
       ? new Date(Date.now() + planDays * 24 * 60 * 60 * 1000)
       : null;
+    const eventId = crypto.randomBytes(18).toString('base64url');
+    const now = new Date();
 
     await db.collection('users').doc(userId).set({
       email,
-      plan,
-      photos_limit: plan === 'unlimited' ? 'unlimited' : getPhotoLimit(plan),
-      event_name: eventName || 'My Event',
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      expiresAt: expiresAt ? admin.firestore.Timestamp.fromDate(expiresAt) : null,
-      isAdmin: false,
-      isDemo: true
+      defaultEventId: eventId,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(newAccount ? { createdAt: admin.firestore.FieldValue.serverTimestamp(), isAdmin: false } : {})
     }, { merge: true });
+    await db.collection('events').doc(eventId).create({
+      ownerId: userId,
+      name: eventName || 'My Event',
+      status: 'active',
+      planId: plan,
+      photoQuota: plan === 'unlimited' ? 'unlimited' : getPhotoLimit(plan),
+      uploadCount: 0,
+      pendingUploadCount: 0,
+      createdAt: admin.firestore.Timestamp.fromDate(now),
+      updatedAt: admin.firestore.Timestamp.fromDate(now),
+      expiresAt: expiresAt ? admin.firestore.Timestamp.fromDate(expiresAt) : null,
+      lifecycleMetadata: { adminProvisioned: true }
+    });
 
     console.log(`✅ Admin created event — ${email} (plan: ${plan})`);
-    res.json({ success: true, userId });
+    res.json({ success: true, userId, eventId });
 
   } catch (error) {
     console.error('❌ Admin create event error:', error);

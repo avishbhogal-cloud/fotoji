@@ -17,6 +17,8 @@ const state = {
   checkouts: new Map(),
   payments: new Map(),
   users: new Map(),
+  events: new Map(),
+  event_entitlements: new Map(),
   uploads: new Map(),
   pending_uploads: new Map(),
   guest_upload_invites: new Map(),
@@ -251,20 +253,24 @@ test('successful payment provisions the server-owned plan exactly once', async (
   const checkout = state.checkouts.get(checkoutId);
   assert.equal(checkout.status, 'completed');
   const user = state.users.get(checkout.userId);
+  const event = state.events.get(checkout.eventId);
   assert.equal(user.email, 'buyer@example.com');
-  assert.equal(user.plan, 'event');
-  assert.equal(user.photos_limit, 200);
-  assert.equal(user.event_name, 'Paid Event');
-  assert.ok(user.expiresAt instanceof Date);
+  assert.equal(user.plan, undefined);
+  assert.equal(event.planId, 'event');
+  assert.equal(event.photoQuota, 200);
+  assert.equal(event.name, 'Paid Event');
+  assert.equal(event.ownerId, checkout.userId);
+  assert.ok(event.expiresAt instanceof Date);
   assert.equal(state.payments.size, 1);
   assert.equal(JSON.stringify([...state.payments.values()]).includes('password'), false);
-  const originalExpiry = user.expiresAt.getTime();
+  const originalExpiry = event.expiresAt.getTime();
 
   const replay = await supertest(app).post('/api/payfast-notify').type('form').send(notification);
   assert.equal(replay.status, 200);
   assert.equal(state.createdAuthUsers, 1);
   assert.equal(state.payments.size, 1);
-  assert.equal(state.users.get(checkout.userId).expiresAt.getTime(), originalExpiry);
+  assert.equal(state.events.size, 1);
+  assert.equal(state.events.get(checkout.eventId).expiresAt.getTime(), originalExpiry);
 });
 
 test('checkout capability isolates status and cannot claim a different email', async () => {
@@ -297,8 +303,10 @@ test('verified checkout activates only its bound existing account without changi
     .send(itn(checkoutId, { custom_str1: 'attacker@example.com' }));
   assert.equal(response.status, 200);
   const user = state.users.get('existing-buyer');
+  const event = state.events.get(state.checkouts.get(checkoutId).eventId);
   assert.equal(user.email, 'buyer@example.com');
-  assert.equal(user.plan, 'event');
+  assert.equal(event.planId, 'event');
+  assert.equal(event.ownerId, 'existing-buyer');
   assert.equal(user.isAdmin, true);
   assert.equal(user.createdAt.getTime(), new Date('2026-01-01').getTime());
   assert.equal(state.createdAuthUsers, 0);
