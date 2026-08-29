@@ -5,6 +5,8 @@ const supertest = require('supertest');
 
 process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
 process.env.CORS_ALLOWED_ORIGINS = 'https://fotoji.test';
+process.env.CRON_SECRET = 'test-cron-secret';
+process.env.CLOUDINARY_FOLDER_NAMESPACE = 'events-in';
 
 const state = {
   tokens: new Map(),
@@ -66,9 +68,10 @@ function firestoreCollection(collectionName) {
       return { get: async () => snapshotFor(collectionName) };
     },
     where(field, operator, expected) {
-      assert.equal(operator, '==');
       const matching = [...state[collectionName].entries()]
-        .filter(([, value]) => value[field] === expected);
+        .filter(([, value]) => operator === '==' ? value[field] === expected
+          : operator === '<=' ? value[field] <= expected
+            : operator === '>=' ? value[field] >= expected : false);
       return { get: async () => snapshotFor(collectionName, matching) };
     }
   };
@@ -146,6 +149,7 @@ Module._load = originalLoad;
 beforeEach(() => {
   state.tokens.clear();
   state.users.clear();
+  state.events.clear();
   state.uploads.clear();
   state.payments.clear();
   state.pending_payments.clear();
@@ -185,6 +189,37 @@ test('authenticated administrator request is allowed', async () => {
   const response = await request('/api/admin/users', { token: 'admin-token' });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).users.length, 1);
+});
+
+test('cron endpoints fail closed and require a valid bearer secret', async () => {
+  const configuredSecret = process.env.CRON_SECRET;
+  delete process.env.CRON_SECRET;
+  const unset = await supertest(app).get('/api/cron/process-expired').set('Authorization', 'Bearer test-cron-secret');
+  assert.equal(unset.status, 401);
+  process.env.CRON_SECRET = configuredSecret;
+
+  const missing = await supertest(app).get('/api/cron/process-expired');
+  assert.equal(missing.status, 401);
+
+  const queryOnly = await supertest(app).get('/api/cron/process-expired?secret=test-cron-secret');
+  assert.equal(queryOnly.status, 401);
+
+  const invalid = await supertest(app).get('/api/cron/process-expired').set('Authorization', 'Bearer wrong-secret');
+  assert.equal(invalid.status, 401);
+
+  const valid = await supertest(app).get('/api/cron/process-expired').set('Authorization', 'Bearer test-cron-secret');
+  assert.equal(valid.status, 200);
+});
+
+test('administrator account deletion is disabled for staging safety', async () => {
+  state.tokens.set('admin-token', { uid: 'admin-1', email: 'admin@example.com' });
+  state.users.set('admin-1', { email: 'admin@example.com', isAdmin: true });
+  state.users.set('target-1', { email: 'target@example.com' });
+  const response = await request('/api/admin/delete-user', {
+    token: 'admin-token', method: 'POST', body: { userId: 'target-1' }
+  });
+  assert.equal(response.status, 409);
+  assert.equal(state.users.has('target-1'), true);
 });
 
 test('free registration for an existing account returns 409 without changing it', async () => {

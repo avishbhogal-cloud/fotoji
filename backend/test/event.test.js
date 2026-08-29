@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const server = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
 const dashboard = fs.readFileSync(path.join(__dirname, '../../frontend/dashboard.html'), 'utf8');
 const upload = fs.readFileSync(path.join(__dirname, '../../frontend/upload.html'), 'utf8');
+const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
 const rules = fs.readFileSync(path.join(__dirname, '../../frontend/firestore.rules'), 'utf8');
 const migration = fs.readFileSync(path.join(__dirname, '../scripts/migrate-legacy-events.js'), 'utf8');
 
@@ -14,7 +16,7 @@ test('multi-event routes authorize owners and bind event-scoped records', () => 
   assert.match(server, /eventDoc\.data\(\)\.ownerId !== ownerId/);
   assert.match(server, /eventId: event\.id/);
   assert.match(server, /where\('eventId', '==', event\.id\)/);
-  assert.match(server, /events-in\/\$\{ownerId\}\/\$\{event\.id\}/);
+  assert.match(server, /mediaFolder\(ownerId, event\.id/);
 });
 
 test('owner UI selects an event for management and upload', () => {
@@ -33,9 +35,32 @@ test('proposed rules deny client mutations and all guest server collections', ()
   }
 });
 
+test('admin multi-event data is loaded through authorized backend APIs', () => {
+  assert.match(server, /app\.get\('\/api\/admin\/events'/);
+  assert.match(adminPage, /adminData\('\/api\/admin\/events'\)/);
+  assert.match(adminPage, /adminData\('\/api\/admin\/payments'\)/);
+  assert.doesNotMatch(adminPage, /db\.collection\('(events|uploads|payments)'/);
+  assert.match(adminPage, /Deletion disabled for staging/);
+});
+
 test('legacy migration is dry-run by default, idempotent and non-destructive', () => {
-  assert.match(migration, /const apply = process\.argv\.includes\('--apply'\)/);
+  assert.match(migration, /apply: process\.argv\.includes\('--apply'\)/);
   assert.match(migration, /if \(!existing\.exists\)/);
-  assert.match(migration, /if \(uploadDoc\.data\(\)\.eventId\) continue/);
+  assert.match(migration, /filter\(doc => !doc\.data\(\)\.eventId\)/);
   assert.doesNotMatch(migration, /\.delete\(/);
+});
+
+test('staging startup fails clearly when required environment is absent', () => {
+  const required = [
+    'FIREBASE_PROJECT_ID', 'FIREBASE_SERVICE_ACCOUNT', 'FRONTEND_PUBLIC_URL', 'BACKEND_PUBLIC_URL',
+    'CORS_ALLOWED_ORIGINS', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET',
+    'CLOUDINARY_FOLDER_NAMESPACE', 'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
+    'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
+    'CONTACT_RECIPIENT', 'CRON_SECRET'
+  ];
+  const env = { ...process.env, APP_ENV: 'staging' };
+  for (const name of required) env[name] = '';
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../server.js')], { env, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing required staging environment variables/);
 });

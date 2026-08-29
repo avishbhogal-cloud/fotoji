@@ -1213,9 +1213,9 @@
             <thead>
               <tr>
                 <th>Email</th>
-                <th>Plan</th>
-                <th>Limit</th>
-                <th>Event Name</th>
+                <th>Events</th>
+                <th>Active</th>
+                <th>Total Quota</th>
                 <th>Created</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -1334,10 +1334,6 @@
           <option value="unlimited">Unlimited (Admin/Demo)</option>
         </select>
       </div>
-      <div class="modal-field checkbox">
-        <input type="checkbox" id="createAdmin" />
-        <label for="createAdmin">Make this user an admin</label>
-      </div>
       <p id="createMsg" class="modal-msg"></p>
       <div class="modal-actions">
         <button class="modal-btn secondary" onclick="closeCreateModal()">Cancel</button>
@@ -1347,23 +1343,19 @@
     </div>
   </div>
 
+<script src="env-config.js"></script>
+<script src="app-config.js"></script>
 <script>
   let currentAdminId = null;
-  const BACKEND = 'https://events-in-backend.vercel.app';
-  const firebaseConfig = {
-    apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
-    authDomain: "events-in-2ff62.firebaseapp.com",
-    projectId: "events-in-2ff62",
-    storageBucket: "events-in-2ff62.firebasestorage.app",
-    messagingSenderId: "716617335256",
-    appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
-  };
+  const BACKEND = APP_CONFIG.apiBaseUrl;
+  const firebaseConfig = APP_CONFIG.firebase;
 
   firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth();
   const db = firebase.firestore();
+  configureFirebaseEmulators(auth, db);
 
-  let allUsers = [], allUploads = [], allPayments = [];
+  let allUsers = [], allEvents = [], allUploads = [], allPayments = [];
   let planChart, uploadsChart, revenueChart, freePaidChart;
 
   // ===== AUTH =====
@@ -1417,6 +1409,13 @@
     };
   }
 
+  async function adminData(path) {
+    const response = await fetch(`${BACKEND}${path}`, { headers: await adminHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Unable to load admin data');
+    return data;
+  }
+
   function escapeHtml(value) {
     return String(value)
       .replace(/&/g, '&amp;')
@@ -1447,18 +1446,17 @@
 
   // ===== LOAD DATA =====
   async function loadAll() {
-    await Promise.all([loadUsers(), loadUploads(), loadPayments()]);
+    await Promise.all([loadUsers(), loadEvents(), loadUploads(), loadPayments()]);
     updateStats();
     renderCharts();
   }
 
   async function loadUsers() {
     try {
-      const snap = await db.collection('users').get();
-      allUsers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      allUsers = (await adminData('/api/admin/users')).users;
       allUsers.sort((a, b) => {
-        const ta = a.createdAt ? a.createdAt.toMillis() : 0;
-        const tb = b.createdAt ? b.createdAt.toMillis() : 0;
+        const ta = a.createdAt?._seconds || 0;
+        const tb = b.createdAt?._seconds || 0;
         return tb - ta;
       });
       renderUsers(allUsers);
@@ -1468,13 +1466,24 @@
     }
   }
 
+  function timestampDate(value) {
+    if (!value) return null;
+    if (typeof value.toDate === 'function') return value.toDate();
+    if (Number.isFinite(value._seconds)) return new Date(value._seconds * 1000);
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  async function loadEvents() {
+    allEvents = (await adminData('/api/admin/events')).events;
+  }
+
   async function loadUploads() {
     try {
-      const snap = await db.collection('uploads').get();
-      allUploads = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      allUploads = (await adminData('/api/admin/uploads')).uploads;
       allUploads.sort((a, b) => {
-        const ta = a.uploadedAt ? (a.uploadedAt.toMillis ? a.uploadedAt.toMillis() : new Date(a.uploadedAt).getTime()) : 0;
-        const tb = b.uploadedAt ? (b.uploadedAt.toMillis ? b.uploadedAt.toMillis() : new Date(b.uploadedAt).getTime()) : 0;
+        const ta = timestampDate(a.uploadedAt)?.getTime() || 0;
+        const tb = timestampDate(b.uploadedAt)?.getTime() || 0;
         return tb - ta;
       });
       renderUploads(allUploads);
@@ -1486,11 +1495,10 @@
 
   async function loadPayments() {
     try {
-      const snap = await db.collection('payments').get();
-      allPayments = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      allPayments = (await adminData('/api/admin/payments')).payments;
       allPayments.sort((a, b) => {
-        const ta = a.createdAt ? a.createdAt.toMillis() : 0;
-        const tb = b.createdAt ? b.createdAt.toMillis() : 0;
+        const ta = timestampDate(a.createdAt)?.getTime() || 0;
+        const tb = timestampDate(b.createdAt)?.getTime() || 0;
         return tb - ta;
       });
       renderPayments(allPayments);
@@ -1506,7 +1514,7 @@
     document.getElementById('statUploads').textContent = allUploads.length;
     const revenue = allPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
     document.getElementById('statRevenue').textContent = `R${(revenue / 100).toFixed(0)}`;
-    const paid = allUsers.filter(u => u.plan && u.plan !== 'free').length;
+    const paid = new Set(allEvents.filter(event => event.planId && event.planId !== 'free').map(event => event.ownerId)).size;
     document.getElementById('statPaid').textContent = paid;
   }
 
@@ -1514,8 +1522,8 @@
   function renderCharts() {
     // Plan distribution
     const planCounts = {};
-    allUsers.forEach(u => {
-      const p = u.plan || 'free';
+    allEvents.forEach(event => {
+      const p = event.planId || 'free';
       planCounts[p] = (planCounts[p] || 0) + 1;
     });
     const planLabels = Object.keys(planCounts);
@@ -1573,8 +1581,9 @@
     });
 
     // Free vs Paid
-    const freeCount = allUsers.filter(u => !u.plan || u.plan === 'free').length;
-    const paidCount = allUsers.length - freeCount;
+    const paidOwners = new Set(allEvents.filter(event => event.planId !== 'free').map(event => event.ownerId));
+    const paidCount = paidOwners.size;
+    const freeCount = Math.max(0, allUsers.length - paidCount);
 
     if (freePaidChart) freePaidChart.destroy();
     freePaidChart = new Chart(document.getElementById('freePaidChart'), {
@@ -1592,11 +1601,14 @@
     const tbody = document.getElementById('usersTable');
     if (!users.length) { tbody.innerHTML = '<tr><td colspan="7" class="loading">No users found</td></tr>'; return; }
     tbody.innerHTML = users.map(user => {
-      const planValue = user.plan || 'free';
-      const plan = escapeHtml(planValue);
-      const planClass = safeCssToken(planValue);
       const userId = safeDocumentId(user.id);
-      const created = user.createdAt ? user.createdAt.toDate().toLocaleDateString('en-ZA') : '—';
+      const createdDate = timestampDate(user.createdAt);
+      const created = createdDate ? createdDate.toLocaleDateString('en-ZA') : '—';
+      const events = allEvents.filter(event => event.ownerId === user.id);
+      const activeEvents = events.filter(event => event.status === 'active' && (!timestampDate(event.expiresAt) || timestampDate(event.expiresAt) > new Date()));
+      const quota = events.some(event => event.photoQuota === 'unlimited')
+        ? '∞'
+        : events.reduce((total, event) => total + Math.max(0, Number(event.photoQuota) || 0), 0);
       const isAdmin = user.isAdmin === true;
       const isCurrentAdmin = user.id === currentAdminId;
 
@@ -1608,7 +1620,7 @@
           actionsHtml = '<span style="color:#9ca3af;">You</span>';
         }
       } else if (userId) {
-        actionsHtml = `<button class="delete-user-btn" onclick="deleteUser('${userId}')"><i class="fas fa-trash-alt"></i> Delete User</button>`;
+        actionsHtml = '<span style="color:#9ca3af;">Deletion disabled for staging</span>';
       }
 
       // Also show "Make Admin" if not admin (but only for non‑admins)
@@ -1617,9 +1629,9 @@
       return `
           <tr>
             <td>${escapeHtml(user.email || '—')}${isCurrentAdmin ? ' (you)' : ''}</td>
-            <td><span class="badge badge-${planClass}">${plan}</span></td>
-            <td>${escapeHtml(user.photos_limit ?? '—')}</td>
-            <td>${escapeHtml(user.event_name || '—')}</td>
+            <td>${events.length}</td>
+            <td>${activeEvents.length}</td>
+            <td>${quota}</td>
             <td>${created}</td>
             <td>${isAdmin ? '<span class="badge badge-admin">Admin</span>' : '<span class="badge badge-free">User</span>'}</td>
             <td>
@@ -1646,9 +1658,8 @@
         ? `<video src="${mediaUrl}" width="52" height="52" style="border-radius:8px;object-fit:cover" muted></video>`
         : `<img src="${mediaUrl}" width="52" height="52" style="border-radius:8px;object-fit:cover"/>`;
       const size = upload.size ? `${(upload.size / 1024 / 1024).toFixed(1)} MB` : '—';
-      const uploaded = upload.uploadedAt
-        ? (upload.uploadedAt.toDate ? upload.uploadedAt.toDate().toLocaleDateString('en-ZA') : new Date(upload.uploadedAt).toLocaleDateString('en-ZA'))
-        : '—';
+      const uploadedDate = timestampDate(upload.uploadedAt);
+      const uploaded = uploadedDate ? uploadedDate.toLocaleDateString('en-ZA') : '—';
       const email = upload.userEmail || getEmailForUserId(upload.userId) || upload.userId || '—';
       return `
           <tr>
@@ -1668,7 +1679,8 @@
     if (!payments.length) { tbody.innerHTML = '<tr><td colspan="6" class="loading">No payments found</td></tr>'; return; }
     tbody.innerHTML = payments.map(p => {
       const amount = p.amount ? `R${(p.amount / 100).toFixed(2)}` : '—';
-      const created = p.createdAt ? p.createdAt.toDate().toLocaleDateString('en-ZA') : '—';
+      const createdDate = timestampDate(p.createdAt);
+      const created = createdDate ? createdDate.toLocaleDateString('en-ZA') : '—';
       const planValue = p.plan || 'free';
       const planClass = safeCssToken(planValue);
       return `
@@ -1715,36 +1727,38 @@
     const items = document.querySelectorAll('.nav-item');
     const map = { overview: 0, users: 1, uploads: 2, folders: 3, payments: 4 };
     if (map[name] !== undefined) items[map[name]].classList.add('active');
-    if (name === 'folders') renderFolders(allUsers, allUploads);
+    if (name === 'folders') renderFolders(allEvents, allUploads);
     closeSidebar();
   }
 
   // ===== FOLDERS =====
-  function renderFolders(users, uploads) {
+  function renderFolders(events, uploads) {
     const container = document.getElementById('foldersContainer');
-    if (!users.length) {
-      container.innerHTML = '<div class="loading">No users found</div>';
+    if (!events.length) {
+      container.innerHTML = '<div class="loading">No events found</div>';
       return;
     }
 
-    const uploadsByUser = Object.create(null);
+    const uploadsByEvent = Object.create(null);
     uploads.forEach(u => {
-      if (!u.userId) return;
-      if (!uploadsByUser[u.userId]) uploadsByUser[u.userId] = [];
-      uploadsByUser[u.userId].push(u);
+      if (!u.eventId) return;
+      if (!uploadsByEvent[u.eventId]) uploadsByEvent[u.eventId] = [];
+      uploadsByEvent[u.eventId].push(u);
     });
 
-    container.innerHTML = users.map(user => {
-      const userUploads = uploadsByUser[user.id] || [];
-      const planValue = user.plan || 'free';
+    container.innerHTML = events.map(event => {
+      const eventUploads = uploadsByEvent[event.id] || [];
+      const planValue = event.planId || 'free';
       const plan = escapeHtml(planValue);
       const planClass = safeCssToken(planValue);
-      const userId = safeDocumentId(user.id);
-      const expires = user.expiresAt ? user.expiresAt.toDate().toLocaleDateString('en-ZA') : 'No expiry';
+      const eventId = safeDocumentId(event.id);
+      const owner = allUsers.find(user => user.id === event.ownerId);
+      const expiresAt = timestampDate(event.expiresAt);
+      const expires = expiresAt ? expiresAt.toLocaleDateString('en-ZA') : 'No expiry';
 
-      const thumbsHtml = userUploads.length
+      const thumbsHtml = eventUploads.length
         ? `<div class="folder-grid">
-            ${userUploads.map(u => {
+            ${eventUploads.map(u => {
               const mediaUrl = safeMediaUrl(u.url);
               return `
               <div class="folder-thumb">
@@ -1756,18 +1770,18 @@
         : `<p style="color:#9ca3af;font-size:0.85rem;padding:0.5rem 0;">No uploads yet</p>`;
 
       return `
-        <div class="folder-item" id="folder-${userId}">
-          <div class="folder-header" ${userId ? `onclick="toggleFolder('${userId}')"` : ''}>
+        <div class="folder-item" id="folder-${eventId}">
+          <div class="folder-header" ${eventId ? `onclick="toggleFolder('${eventId}')"` : ''}>
             <i class="fas fa-folder folder-icon"></i>
             <div class="folder-info">
-              <div class="folder-email">${escapeHtml(user.email || '—')}</div>
+              <div class="folder-email">${escapeHtml(event.name || 'My Event')} · ${escapeHtml(owner?.email || event.ownerId || '—')}</div>
               <div class="folder-meta">
                 <span class="badge badge-${planClass}" style="margin-right:0.5rem">${plan}</span>
-                ${escapeHtml(user.event_name || 'My Event')} · Expires: ${escapeHtml(expires)}
-                ${user.archived ? '· <span style="color:var(--red);font-weight:600">Archived</span>' : ''}
+                Quota: ${escapeHtml(event.photoQuota ?? '—')} · Expires: ${escapeHtml(expires)}
+                ${event.status === 'archived' ? '· <span style="color:var(--red);font-weight:600">Archived</span>' : ''}
               </div>
             </div>
-            <span class="folder-count">${userUploads.length} photo${userUploads.length !== 1 ? 's' : ''}</span>
+            <span class="folder-count">${eventUploads.length} photo${eventUploads.length !== 1 ? 's' : ''}</span>
             <i class="fas fa-chevron-down folder-arrow"></i>
           </div>
           <div class="folder-body">${thumbsHtml}</div>
@@ -1781,7 +1795,11 @@
   }
 
   function filterFolders(q) {
-    const filtered = allUsers.filter(u => (u.email || '').toLowerCase().includes(q.toLowerCase()));
+    const filtered = allEvents.filter(event => {
+      const owner = allUsers.find(user => user.id === event.ownerId);
+      return (event.name || '').toLowerCase().includes(q.toLowerCase()) ||
+        (owner?.email || '').toLowerCase().includes(q.toLowerCase());
+    });
     renderFolders(filtered, allUploads);
   }
 
@@ -1827,20 +1845,7 @@
 
   // ===== DELETE USER (COMPLETE) =====
   async function deleteUser(userId) {
-    if (!confirm('⚠️ WARNING: This will permanently delete the user, all their uploads, and remove them from Firebase Auth. This cannot be undone. Continue?')) return;
-    try {
-      const res = await fetch(`${BACKEND}/api/admin/delete-user`, {
-        method: 'POST',
-        headers: await adminHeaders(),
-        body: JSON.stringify({ userId })
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      alert('✅ User deleted successfully.');
-      await loadAll();  // full refresh
-    } catch (e) {
-      alert('Error: ' + e.message);
-    }
+    alert('Account deletion is disabled until a recoverable multi-event cleanup workflow is available.');
   }
 
   // ===== CREATE EVENT MODAL =====
@@ -1849,7 +1854,6 @@
     document.getElementById('createPassword').value = '';
     document.getElementById('createEventName').value = '';
     document.getElementById('createPlan').value = '150';
-    document.getElementById('createAdmin').checked = false;
     const msg = document.getElementById('createMsg');
     msg.textContent = ''; msg.className = 'modal-msg';
     document.getElementById('createModal').classList.add('active');
@@ -1864,7 +1868,6 @@
     const password = document.getElementById('createPassword').value;
     const eventName = document.getElementById('createEventName').value.trim() || 'My Event';
     const plan = document.getElementById('createPlan').value;
-    const makeAdminFlag = document.getElementById('createAdmin').checked;
     const msg = document.getElementById('createMsg');
 
     if (!email || !password) {
@@ -1886,13 +1889,13 @@
       const res = await fetch(`${BACKEND}/api/admin/create-event`, {
         method: 'POST',
         headers: await adminHeaders(),
-        body: JSON.stringify({ email, password, plan, eventName, makeAdmin: makeAdminFlag })
+        body: JSON.stringify({ email, password, plan, eventName })
       });
       const data = await res.json();
 
       if (data.error) throw new Error(data.error);
 
-      msg.textContent = `✅ Account created for ${email} on the ${plan} plan!${makeAdminFlag ? ' (Admin)' : ''}`;
+      msg.textContent = `✅ Event created for ${email} on the ${plan} plan!`;
       msg.className = 'modal-msg success';
 
       setTimeout(async () => {

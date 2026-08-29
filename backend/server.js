@@ -11,17 +11,46 @@ const archiver = require('archiver');
 const cloudinary = require('cloudinary').v2;
 const nodemailer = require('nodemailer');
 
-// ==================== FIREBASE INIT ====================
-let serviceAccount;
-if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-  serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-} else {
-  serviceAccount = require('./serviceAccountKey.json');
+// ==================== ENVIRONMENT CONFIGURATION ====================
+const APP_ENV = String(process.env.APP_ENV || process.env.NODE_ENV || 'local').trim().toLowerCase();
+const IS_DEPLOYED_ENV = APP_ENV === 'staging' || APP_ENV === 'production';
+const FIREBASE_PROJECT_ID = String(process.env.FIREBASE_PROJECT_ID || '').trim();
+const FRONTEND_PUBLIC_URL = String(process.env.FRONTEND_PUBLIC_URL || 'http://localhost:5000').replace(/\/$/, '');
+const BACKEND_PUBLIC_URL = String(process.env.BACKEND_PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, '');
+const CLOUDINARY_FOLDER_NAMESPACE = String(process.env.CLOUDINARY_FOLDER_NAMESPACE || 'local-media')
+  .trim().replace(/^\/+|\/+$/g, '');
+const SMTP_FROM = String(process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
+const CONTACT_RECIPIENT = String(process.env.CONTACT_RECIPIENT || '').trim();
+
+function validateEnvironment() {
+  if (!['local', 'test', 'staging', 'production'].includes(APP_ENV)) {
+    throw new Error(`Unsupported APP_ENV: ${APP_ENV}`);
+  }
+  if (!IS_DEPLOYED_ENV) return;
+  const required = [
+    'FIREBASE_PROJECT_ID', 'FIREBASE_SERVICE_ACCOUNT', 'FRONTEND_PUBLIC_URL',
+    'BACKEND_PUBLIC_URL', 'CORS_ALLOWED_ORIGINS', 'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'CLOUDINARY_FOLDER_NAMESPACE',
+    'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
+    'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER',
+    'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT', 'CRON_SECRET'
+  ];
+  const missing = required.filter(name => !String(process.env[name] || '').trim());
+  if (missing.length) throw new Error(`Missing required ${APP_ENV} environment variables: ${missing.join(', ')}`);
+  if (!['https:'].includes(new URL(FRONTEND_PUBLIC_URL).protocol) || !['https:'].includes(new URL(BACKEND_PUBLIC_URL).protocol)) {
+    throw new Error('Deployed public URLs must use HTTPS');
+  }
 }
+validateEnvironment();
+
+// ==================== FIREBASE INIT ====================
+const firebaseCredential = process.env.FIREBASE_SERVICE_ACCOUNT
+  ? admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT))
+  : admin.credential.applicationDefault();
 
 admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
-  projectId: 'events-in-2ff62'
+  credential: firebaseCredential,
+  ...(FIREBASE_PROJECT_ID ? { projectId: FIREBASE_PROJECT_ID } : {})
 });
 
 const db = admin.firestore();
@@ -34,9 +63,7 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
-const defaultAllowedOrigins = [
-  'https://events-in-2ff62.web.app',
-  'https://events-in-2ff62.firebaseapp.com',
+const localAllowedOrigins = [
   'http://localhost:5000',
   'http://127.0.0.1:5000'
 ];
@@ -44,7 +71,7 @@ const configuredAllowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
-const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredAllowedOrigins]);
+const allowedOrigins = new Set([...(IS_DEPLOYED_ENV ? [] : localAllowedOrigins), ...configuredAllowedOrigins]);
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -55,7 +82,7 @@ app.use(cors({
     return callback(new Error('Origin not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret', 'X-Guest-Token'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Token'],
   maxAge: 86400
 }));
 app.use(express.json({ limit: '100kb' }));
@@ -220,6 +247,11 @@ function legacyEventId(ownerId) {
   return `legacy_${ownerId}`;
 }
 
+function mediaFolder(ownerId, eventId, { archived = false, legacy = false } = {}) {
+  const root = archived ? `${CLOUDINARY_FOLDER_NAMESPACE}-archive` : CLOUDINARY_FOLDER_NAMESPACE;
+  return legacy ? `${root}/${ownerId}` : `${root}/${ownerId}/${eventId}`;
+}
+
 function legacyEventFromUser(ownerId, userData) {
   if (!userData || (!userData.event_name && userData.photos_limit === undefined)) return null;
   return {
@@ -249,11 +281,13 @@ function eventUnavailableReason(eventData, now = new Date()) {
 async function resolveOwnedEvent(ownerId, requestedEventId, { allowLegacyDefault = true } = {}) {
   const eventId = normalizeDocumentId(requestedEventId);
   if (requestedEventId && !eventId) return { error: 'Invalid event ID', statusCode: 400 };
-  if (eventId && eventId !== legacyEventId(ownerId)) {
+  if (eventId) {
     const eventDoc = await db.collection('events').doc(eventId).get();
-    if (!eventDoc.exists) return { error: 'Event not found', statusCode: 404 };
-    if (eventDoc.data().ownerId !== ownerId) return { error: 'Event not found', statusCode: 404 };
-    return { id: eventId, data: eventDoc.data(), ref: eventDoc.ref, legacy: false };
+    if (eventDoc.exists) {
+      if (eventDoc.data().ownerId !== ownerId) return { error: 'Event not found', statusCode: 404 };
+      return { id: eventId, data: eventDoc.data(), ref: eventDoc.ref, legacy: false };
+    }
+    if (eventId !== legacyEventId(ownerId)) return { error: 'Event not found', statusCode: 404 };
   }
 
   if (!allowLegacyDefault && !eventId) return { error: 'Event ID is required', statusCode: 400 };
@@ -762,7 +796,7 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
       ? await db.collection('uploads').where('userId', '==', ownerId).get()
       : await db.collection('uploads').where('eventId', '==', event.id).get();
     const reservationId = crypto.randomBytes(18).toString('base64url');
-    const folder = event.legacy ? `events-in/${ownerId}` : `events-in/${ownerId}/${event.id}`;
+    const folder = mediaFolder(ownerId, event.id, { legacy: event.legacy });
     const expectedPublicId = `${folder}/${reservationId}`;
     const reservationRef = db.collection('pending_uploads').doc(reservationId);
     const counterRef = event.ref;
@@ -1075,8 +1109,8 @@ app.get('/api/gallery/download', requireAuth, downloadLimiter, async (req, res) 
     for (const [index, uploadDoc] of uploadsSnap.docs.entries()) {
       const upload = uploadDoc.data();
       const publicId = normalizeText(upload.publicId, 300, { required: true });
-      const ownerFolder = event.legacy ? `events-in/${ownerId}/` : `events-in/${ownerId}/${event.id}/`;
-      const archivedOwnerFolder = event.legacy ? `events-in-archive/${ownerId}/` : `events-in-archive/${ownerId}/${event.id}/`;
+      const ownerFolder = `${mediaFolder(ownerId, event.id, { legacy: event.legacy })}/`;
+      const archivedOwnerFolder = `${mediaFolder(ownerId, event.id, { legacy: event.legacy, archived: true })}/`;
       if (!publicId || (!publicId.startsWith(ownerFolder) && !publicId.startsWith(archivedOwnerFolder))) {
         return res.status(409).json({ error: 'Gallery contains an invalid media record' });
       }
@@ -1111,7 +1145,7 @@ app.get('/api/gallery/download', requireAuth, downloadLimiter, async (req, res) 
 
     res.status(200);
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', 'attachment; filename="events-in-gallery.zip"');
+    res.setHeader('Content-Disposition', 'attachment; filename="gallery.zip"');
     res.setHeader('Cache-Control', 'private, no-store');
     const archive = archiver('zip', { zlib: { level: 6 } });
     archive.on('warning', error => console.warn('⚠️ Gallery archive warning:', error.message));
@@ -1227,6 +1261,19 @@ function timingSafeTextEqual(left, right) {
   return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
+function requireCron(req, res, next) {
+  const configuredSecret = process.env.CRON_SECRET;
+  const authorization = req.headers.authorization || '';
+  if (!configuredSecret || !authorization.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const suppliedSecret = authorization.slice(7).trim();
+  if (!timingSafeTextEqual(suppliedSecret, configuredSecret)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  return next();
+}
+
 function amountToCents(value) {
   if (typeof value !== 'string' || !/^\d{1,9}(?:\.\d{2})$/.test(value)) return null;
   const [rands, cents] = value.split('.');
@@ -1252,8 +1299,7 @@ async function validatePayFastNotification(fields) {
 }
 
 async function sendAccountAccessEmail(email, existingAccount) {
-  const frontendUrl = (process.env.FRONTEND_PUBLIC_URL || 'https://events-in-2ff62.web.app').replace(/\/$/, '');
-  const link = await admin.auth().generatePasswordResetLink(email, { url: `${frontendUrl}/dashboard.html` });
+  const link = await admin.auth().generatePasswordResetLink(email, { url: `${FRONTEND_PUBLIC_URL}/dashboard.html` });
   const subject = existingAccount ? 'Your Events In gallery payment is complete' : 'Set up your Events In password';
   await sendEmail(email, subject, `
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
@@ -1274,9 +1320,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
 
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  const frontendUrl = (process.env.FRONTEND_PUBLIC_URL || '').replace(/\/$/, '');
-  const backendUrl = (process.env.BACKEND_PUBLIC_URL || '').replace(/\/$/, '');
-  if (!merchantId || !merchantKey || !frontendUrl || !backendUrl) {
+  if (!merchantId || !merchantKey || !FRONTEND_PUBLIC_URL || !BACKEND_PUBLIC_URL) {
     return res.status(503).json({ error: 'Checkout is not configured' });
   }
 
@@ -1305,9 +1349,9 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
     const fields = {
       merchant_id: merchantId,
       merchant_key: merchantKey,
-      return_url: `${frontendUrl}/payment-return.html?${returnParams}`,
-      cancel_url: `${frontendUrl}/payment-return.html?${returnParams}&cancelled=1`,
-      notify_url: `${backendUrl}/api/payfast-notify`,
+      return_url: `${FRONTEND_PUBLIC_URL}/payment-return.html?${returnParams}`,
+      cancel_url: `${FRONTEND_PUBLIC_URL}/payment-return.html?${returnParams}&cancelled=1`,
+      notify_url: `${BACKEND_PUBLIC_URL}/api/payfast-notify`,
       m_payment_id: checkoutId,
       amount: (plan.priceCents / 100).toFixed(2),
       item_name: `Events In ${plan.name} plan`,
@@ -1561,6 +1605,18 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
+// ==================== ADMIN: GET ALL EVENTS ====================
+app.get('/api/admin/events', async (req, res) => {
+  try {
+    const snap = await db.collection('events').orderBy('createdAt', 'desc').get();
+    const events = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    res.json({ events });
+  } catch (error) {
+    console.error('❌ Admin events error:', error);
+    sendInternalError(res, 'Unable to load events');
+  }
+});
+
 // ==================== ADMIN: GET ALL UPLOADS ====================
 app.get('/api/admin/uploads', async (req, res) => {
   try {
@@ -1599,7 +1655,7 @@ const transporter = nodemailer.createTransport({
 async function sendEmail(to, subject, html) {
   try {
     await transporter.sendMail({
-      from: `"Events In" <${process.env.SMTP_USER}>`,
+      from: SMTP_FROM,
       to,
       subject,
       html
@@ -1629,11 +1685,11 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
 
     // Email to site owner
     await sendEmail(
-      'info@eventsin.co.za',
+      CONTACT_RECIPIENT,
       `New contact message from ${name} ${surname || ''}`,
       `
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-        <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
+        <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
         <h2 style="color:#1e3a8a;">New Contact Message</h2>
         <p><strong>Name:</strong> ${safeName} ${safeSurname}</p>
         <p><strong>Email:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
@@ -1650,11 +1706,11 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
       "We've received your message — Events In",
       `
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-        <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
+        <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
         <h2 style="color:#1e3a8a;">We got your message!</h2>
         <p style="color:#4b5563;">Hi ${safeName},</p>
         <p style="color:#4b5563;">Thanks for getting in touch with Events In. We've received your message and will get back to you as soon as possible.</p>
-        <p style="color:#4b5563;">In the meantime, feel free to explore our <a href="https://events-in-2ff62.web.app/pricing.html" style="color:#dc2626;">pricing plans</a>.</p>
+        <p style="color:#4b5563;">In the meantime, feel free to explore our <a href="${FRONTEND_PUBLIC_URL}/pricing.html" style="color:#dc2626;">pricing plans</a>.</p>
         <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
       </div>
       `
@@ -1671,13 +1727,7 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
 
 // ==================== SEND REMINDER EMAILS (3 days before expiry) ====================
 // Called daily by cron — sends reminders for explicit events expiring in 3 days.
-app.get('/api/cron/send-reminders', async (req, res) => {
-  // Verify cron secret so only cron-job.org can trigger this
-  const secret = req.headers['x-cron-secret'] || req.query.secret;
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
+app.get('/api/cron/send-reminders', requireCron, async (req, res) => {
   try {
     const now = new Date();
     const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
@@ -1702,12 +1752,12 @@ app.get('/api/cron/send-reminders', async (req, res) => {
         'Your Events In gallery expires in 3 days — download your photos!',
         `
         <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-          <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
+          <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
           <h2 style="color:#1e3a8a;">Your gallery expires on ${expiry}</h2>
           <p style="color:#4b5563;">Hi there,</p>
           <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> will expire in <strong>3 days</strong> on <strong>${expiry}</strong>.</p>
           <p style="color:#4b5563;">Please log in and download your photos as a ZIP before they are removed.</p>
-          <a href="https://events-in-2ff62.web.app/dashboard.html?event=${encodeURIComponent(doc.id)}"
+          <a href="${FRONTEND_PUBLIC_URL}/dashboard.html?event=${encodeURIComponent(doc.id)}"
              style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
             Download My Photos
           </a>
@@ -1729,12 +1779,7 @@ app.get('/api/cron/send-reminders', async (req, res) => {
 
 // ==================== PROCESS EXPIRED GALLERIES ====================
 // Called daily by cron — archives media for expired explicit events.
-app.get('/api/cron/process-expired', async (req, res) => {
-  const secret = req.headers['x-cron-secret'] || req.query.secret;
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
+app.get('/api/cron/process-expired', requireCron, async (req, res) => {
   try {
     const now = new Date();
 
@@ -1764,7 +1809,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
 
           try {
             // Move image to archive folder in Cloudinary
-            const archiveFolder = `events-in-archive/${userId}/${eventId}`;
+            const archiveFolder = mediaFolder(userId, eventId, { archived: true });
             const newPublicId = `${archiveFolder}/${upload.publicId.split('/').pop()}`;
 
             await cloudinary.uploader.rename(upload.publicId, newPublicId, {
@@ -1773,7 +1818,7 @@ app.get('/api/cron/process-expired', async (req, res) => {
             });
 
             // Update Firestore record with new archived URL
-            const newUrl = String(upload.url || '').replace(`events-in/${userId}/${eventId}`, archiveFolder);
+            const newUrl = String(upload.url || '').replace(mediaFolder(userId, eventId), archiveFolder);
             await uploadDoc.ref.update({
               publicId: newPublicId,
               url: newUrl,
@@ -1801,13 +1846,13 @@ app.get('/api/cron/process-expired', async (req, res) => {
             'Your Events In gallery has expired',
             `
             <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-              <img src="https://events-in-2ff62.web.app/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
+              <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
               <h2 style="color:#1e3a8a;">Your gallery has expired</h2>
               <p style="color:#4b5563;">Hi there,</p>
               <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> has now expired and your photos have been archived.</p>
               <p style="color:#4b5563;">If you still need access to your photos, please contact us and we can assist.</p>
               <p style="color:#4b5563;">Want to start a new event? You can register again at any time.</p>
-              <a href="https://events-in-2ff62.web.app/pricing.html"
+              <a href="${FRONTEND_PUBLIC_URL}/pricing.html"
                  style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
                 Start a New Event
               </a>
@@ -1950,48 +1995,12 @@ app.post('/api/admin/remove-admin', async (req, res) => {
 
 // ==================== ADMIN: DELETE USER (COMPLETE) ====================
 app.post('/api/admin/delete-user', async (req, res) => {
-  try {
-    const userId = normalizeDocumentId(req.body.userId);
-    if (!userId) return res.status(400).json({ error: 'Invalid user ID' });
-
-    // 1. Get user document (for logging)
-    const userDoc = await db.collection('users').doc(userId).get();
-    if (!userDoc.exists) return res.status(404).json({ error: 'User not found' });
-    const userEmail = userDoc.data().email;
-
-    // 2. Delete all uploads from Firestore and Cloudinary
-    const uploadsSnap = await db.collection('uploads').where('userId', '==', userId).get();
-    for (const doc of uploadsSnap.docs) {
-      const upload = doc.data();
-      if (upload.publicId) {
-        try {
-          await cloudinary.uploader.destroy(upload.publicId);
-          console.log(`✅ Deleted from Cloudinary: ${upload.publicId}`);
-        } catch (cloudErr) {
-          console.error(`❌ Failed to delete from Cloudinary: ${upload.publicId}`, cloudErr.message);
-        }
-      }
-      await doc.ref.delete();
-    }
-    console.log(`🗑️ Deleted ${uploadsSnap.size} upload records for user ${userEmail} (${userId})`);
-
-    // 3. Delete user document from Firestore
-    await db.collection('users').doc(userId).delete();
-
-    // 4. Delete user from Firebase Authentication
-    try {
-      await admin.auth().deleteUser(userId);
-      console.log(`🗑️ Deleted user from Auth: ${userEmail} (${userId})`);
-    } catch (authErr) {
-      console.error(`❌ Failed to delete from Auth: ${authErr.message}`);
-      // Continue anyway – the user is removed from Firestore, but Auth record remains.
-    }
-
-    res.json({ success: true, message: 'User deleted successfully' });
-  } catch (error) {
-    console.error('❌ Delete user error:', error);
-    sendInternalError(res, 'Unable to delete user');
-  }
+  const userId = normalizeDocumentId(req.body.userId);
+  if (!userId) return res.status(400).json({ error: 'Invalid user ID' });
+  return res.status(409).json({
+    error: 'Account deletion is disabled until the multi-event cleanup workflow is available',
+    code: 'ACCOUNT_DELETION_DISABLED'
+  });
 });
 
 app.use((error, req, res, next) => {

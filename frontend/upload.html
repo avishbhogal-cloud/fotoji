@@ -5,14 +5,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Upload Your Photos - Events In</title>
-  <!-- Google Analytics -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-N1YZYPQZ9R');
-  </script>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -575,21 +567,16 @@
     </div>
   </div>
 
+  <script src="env-config.js"></script>
+  <script src="app-config.js"></script>
   <script>
-    const BACKEND = 'https://events-in-backend.vercel.app';
-
-    const firebaseConfig = {
-      apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
-      authDomain: "events-in-2ff62.firebaseapp.com",
-      projectId: "events-in-2ff62",
-      storageBucket: "events-in-2ff62.firebasestorage.app",
-      messagingSenderId: "716617335256",
-      appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
-    };
+    const BACKEND = APP_CONFIG.apiBaseUrl;
+    const firebaseConfig = APP_CONFIG.firebase;
 
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
     const db = firebase.firestore();
+    configureFirebaseEmulators(auth, db);
 
     let currentUser = null;
     let userData = null;
@@ -681,7 +668,16 @@
 
     async function loadUserData() {
       try {
-        const isLegacy = ownerEventId.startsWith('legacy_');
+        let isLegacy = !ownerEventId;
+        if (ownerEventId) {
+          const idToken = await currentUser.getIdToken();
+          const response = await fetch(`${BACKEND}/api/events/${encodeURIComponent(ownerEventId)}`, {
+            headers: { 'Authorization': `Bearer ${idToken}` }
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || 'Event was not found');
+          isLegacy = payload.event.legacy === true;
+        }
         const doc = ownerEventId && !isLegacy
           ? await db.collection('events').doc(ownerEventId).get()
           : await db.collection('users').doc(currentUser.uid).get();

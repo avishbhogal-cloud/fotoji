@@ -67,3 +67,6 @@ node_modules/
 
 # dataconnect generated files
 .dataconnect
+
+# Generated public runtime configuration (contains no secrets, but is environment-specific)
+env-config.js

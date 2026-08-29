@@ -7,6 +7,7 @@ const Module = require('node:module');
 const supertest = require('supertest');
 
 process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
+process.env.CLOUDINARY_FOLDER_NAMESPACE = 'events-in';
 
 const state = {
   tokens: new Map(),

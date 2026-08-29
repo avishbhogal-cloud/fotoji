@@ -8,14 +8,6 @@
   <meta content="Events In" property="og:title">
   <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
   <title>Events-In</title>
-  <!-- Google Analytics -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1YZYPQZ9R"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-N1YZYPQZ9R');
-  </script>
   <meta content="https://www.eventsin.co.za" property="og:url">
   <meta content="website" property="og:type">
   <meta name="og:description"
@@ -1208,22 +1200,18 @@ footer {
   </div>
 </footer>
 
+<script src="env-config.js"></script>
+<script src="app-config.js"></script>
 <script>
   // ==================== FIREBASE CONFIG ====================
-  const firebaseConfig = {
-    apiKey: "AIzaSyAUrAaSoife3S5Eogsv3Mvflhn5FmAHUzM",
-    authDomain: "events-in-2ff62.firebaseapp.com",
-    projectId: "events-in-2ff62",
-    storageBucket: "events-in-2ff62.firebasestorage.app",
-    messagingSenderId: "716617335256",
-    appId: "1:716617335256:web:82f08cf449c9dbecb3b2ad"
-  };
+  const firebaseConfig = APP_CONFIG.firebase;
 
   firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth();
   const db = firebase.firestore();
+  configureFirebaseEmulators(auth, db);
 
-  const BACKEND_URL = 'https://events-in-backend.vercel.app';
+  const BACKEND_URL = APP_CONFIG.apiBaseUrl;
 
   // ==================== DOM ====================
   const authSection = document.getElementById('auth-section');

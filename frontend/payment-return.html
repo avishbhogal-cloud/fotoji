@@ -19,8 +19,10 @@
     <p id="message">PayFast may take a few moments to confirm your payment.</p>
     <div id="actions"></div>
   </main>
+  <script src="env-config.js"></script>
+  <script src="app-config.js"></script>
   <script>
-    const BACKEND_URL = 'https://events-in-backend.vercel.app';
+    const BACKEND_URL = APP_CONFIG.apiBaseUrl;
     const params = new URLSearchParams(window.location.search);
     const checkoutId = params.get('checkout');
     const capability = params.get('capability');
