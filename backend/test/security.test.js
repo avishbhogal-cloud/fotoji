@@ -7,6 +7,11 @@ process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
 process.env.CORS_ALLOWED_ORIGINS = 'https://fotoji.test';
 process.env.CRON_SECRET = 'test-cron-secret';
 process.env.CLOUDINARY_FOLDER_NAMESPACE = 'events-in';
+process.env.SMTP_HOST = 'smtp.test';
+process.env.SMTP_USER = 'sender@test.example';
+process.env.SMTP_PASS = 'test-password';
+process.env.SMTP_FROM = 'sender@test.example';
+process.env.CONTACT_RECIPIENT = 'recipient@test.example';
 
 const state = {
   tokens: new Map(),
@@ -168,6 +173,72 @@ async function request(path, { token, method = 'GET', body } = {}) {
     json: async () => response.body
   };
 }
+
+const deployedEnvironment = {
+  FIREBASE_PROJECT_ID: 'fotoji-staging',
+  FIREBASE_SERVICE_ACCOUNT: '{"staging":"credential-placeholder"}',
+  FRONTEND_PUBLIC_URL: 'https://staging.fotoji.test',
+  BACKEND_PUBLIC_URL: 'https://api.staging.fotoji.test',
+  CORS_ALLOWED_ORIGINS: 'https://staging.fotoji.test',
+  CLOUDINARY_CLOUD_NAME: 'fotoji-staging',
+  CLOUDINARY_API_KEY: 'configured',
+  CLOUDINARY_API_SECRET: 'configured',
+  CLOUDINARY_FOLDER_NAMESPACE: 'fotoji-staging',
+  CRON_SECRET: 'configured'
+};
+
+test('staging validation permits PayFast and SMTP to be unconfigured', () => {
+  assert.doesNotThrow(() => app.locals.validateEnvironment({ ...deployedEnvironment, APP_ENV: 'staging' }));
+});
+
+test('production validation continues to require PayFast and SMTP configuration', () => {
+  assert.throws(
+    () => app.locals.validateEnvironment({ ...deployedEnvironment, APP_ENV: 'production' }),
+    error => {
+      for (const name of [
+        'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
+        'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER',
+        'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT'
+      ]) assert.match(error.message, new RegExp(name));
+      return true;
+    }
+  );
+});
+
+test('staging still requires Firebase, URLs, CORS, Cloudinary and cron configuration', () => {
+  for (const name of Object.keys(deployedEnvironment)) {
+    const environment = { ...deployedEnvironment, APP_ENV: 'staging', [name]: '' };
+    assert.throws(() => app.locals.validateEnvironment(environment), new RegExp(name));
+  }
+});
+
+test('unconfigured staging payment and email endpoints fail with controlled 503 responses', async () => {
+  const optional = [
+    'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
+    'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT'
+  ];
+  const saved = Object.fromEntries(optional.map(name => [name, process.env[name]]));
+  try {
+    for (const name of optional) delete process.env[name];
+    const checkout = await request('/api/checkouts', {
+      method: 'POST', body: { email: 'buyer@example.com', plan: 'personal' }
+    });
+    assert.equal(checkout.status, 503);
+    assert.deepEqual(await checkout.json(), { error: 'Checkout is not configured' });
+
+    const contact = await request('/api/contact', {
+      method: 'POST',
+      body: { name: 'Test', email: 'test@example.com', message: 'Hello' }
+    });
+    assert.equal(contact.status, 503);
+    assert.deepEqual(await contact.json(), { error: 'Email service is not configured' });
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
 
 test('unauthenticated admin request returns 401', async () => {
   const response = await request('/api/admin/users');

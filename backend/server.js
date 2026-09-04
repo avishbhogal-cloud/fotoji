@@ -22,22 +22,29 @@ const CLOUDINARY_FOLDER_NAMESPACE = String(process.env.CLOUDINARY_FOLDER_NAMESPA
 const SMTP_FROM = String(process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
 const CONTACT_RECIPIENT = String(process.env.CONTACT_RECIPIENT || '').trim();
 
-function validateEnvironment() {
-  if (!['local', 'test', 'staging', 'production'].includes(APP_ENV)) {
-    throw new Error(`Unsupported APP_ENV: ${APP_ENV}`);
+function validateEnvironment(environment = process.env) {
+  const environmentName = String(environment.APP_ENV || environment.NODE_ENV || 'local').trim().toLowerCase();
+  if (!['local', 'test', 'staging', 'production'].includes(environmentName)) {
+    throw new Error(`Unsupported APP_ENV: ${environmentName}`);
   }
-  if (!IS_DEPLOYED_ENV) return;
-  const required = [
+  if (environmentName !== 'staging' && environmentName !== 'production') return;
+  const deployedRequired = [
     'FIREBASE_PROJECT_ID', 'FIREBASE_SERVICE_ACCOUNT', 'FRONTEND_PUBLIC_URL',
     'BACKEND_PUBLIC_URL', 'CORS_ALLOWED_ORIGINS', 'CLOUDINARY_CLOUD_NAME',
     'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'CLOUDINARY_FOLDER_NAMESPACE',
+    'CRON_SECRET'
+  ];
+  const productionOnlyRequired = [
     'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
     'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER',
-    'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT', 'CRON_SECRET'
+    'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT'
   ];
-  const missing = required.filter(name => !String(process.env[name] || '').trim());
-  if (missing.length) throw new Error(`Missing required ${APP_ENV} environment variables: ${missing.join(', ')}`);
-  if (!['https:'].includes(new URL(FRONTEND_PUBLIC_URL).protocol) || !['https:'].includes(new URL(BACKEND_PUBLIC_URL).protocol)) {
+  const required = environmentName === 'production'
+    ? [...deployedRequired, ...productionOnlyRequired]
+    : deployedRequired;
+  const missing = required.filter(name => !String(environment[name] || '').trim());
+  if (missing.length) throw new Error(`Missing required ${environmentName} environment variables: ${missing.join(', ')}`);
+  if (new URL(environment.FRONTEND_PUBLIC_URL).protocol !== 'https:' || new URL(environment.BACKEND_PUBLIC_URL).protocol !== 'https:') {
     throw new Error('Deployed public URLs must use HTTPS');
   }
 }
@@ -55,6 +62,7 @@ admin.initializeApp({
 
 const db = admin.firestore();
 const app = express();
+app.locals.validateEnvironment = validateEnvironment;
 
 // ==================== CLOUDINARY INIT ====================
 cloudinary.config({
@@ -1642,17 +1650,25 @@ app.get('/api/admin/payments', async (req, res) => {
 });
 
 // ==================== EMAIL TRANSPORTER ====================
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.gmail.com',
+function emailConfigured(environment = process.env) {
+  return ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM']
+    .every(name => Boolean(String(environment[name] || '').trim()));
+}
+const transporter = emailConfigured() ? nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: false,
   auth: {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS
   }
-});
+}) : null;
 
 async function sendEmail(to, subject, html) {
+  if (!transporter) {
+    console.warn('⚠️ Email delivery is not configured');
+    return false;
+  }
   try {
     await transporter.sendMail({
       from: SMTP_FROM,
@@ -1661,13 +1677,18 @@ async function sendEmail(to, subject, html) {
       html
     });
     console.log(`✅ Email sent to ${to}: ${subject}`);
+    return true;
   } catch (err) {
     console.error(`❌ Email failed to ${to}:`, err.message);
+    return false;
   }
 }
 
 // ==================== CONTACT FORM ====================
 app.post('/api/contact', contactLimiter, async (req, res) => {
+  if (!emailConfigured() || !String(process.env.CONTACT_RECIPIENT || '').trim()) {
+    return res.status(503).json({ error: 'Email service is not configured' });
+  }
   const name = normalizeText(req.body.name, 100, { required: true });
   const surname = normalizeText(req.body.surname, 100);
   const email = normalizeEmail(req.body.email);
@@ -1728,6 +1749,9 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
 // ==================== SEND REMINDER EMAILS (3 days before expiry) ====================
 // Called daily by cron — sends reminders for explicit events expiring in 3 days.
 app.get('/api/cron/send-reminders', requireCron, async (req, res) => {
+  if (!emailConfigured()) {
+    return res.status(503).json({ error: 'Email service is not configured' });
+  }
   try {
     const now = new Date();
     const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
