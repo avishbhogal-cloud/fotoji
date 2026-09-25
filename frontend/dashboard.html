@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Dashboard - Events In</title>
+  <title>My Dashboard - Fotoji</title>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -12,8 +12,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     :root {
-      --red: #dc2626;
-      --navy: #1e3a8a;
+      --red: #7c3aed;
+      --navy: #111827;
       --green: #10b981;
     }
 
@@ -658,7 +658,7 @@
   <!-- Login Overlay -->
   <div id="loginOverlay">
     <div class="login-box">
-      <div style="text-align:center;margin-bottom:1.2rem"><img src="images/logo.png" alt="Events In"
+      <div style="text-align:center;margin-bottom:1.2rem"><img src="images/fotoji-logo.jpg" alt="Fotoji"
           style="height:44px"></div>
       <h2>Welcome Back</h2>
       <p>Sign in to your dashboard</p>
@@ -678,7 +678,7 @@
   <!-- Navbar -->
   <nav>
     <div class="nav-logo">
-      <a href="index.html"><img src="images/logo.png" alt="Events In" style="height:36px;"></a>
+      <a href="index.html"><img src="images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;"></a>
     </div>
     <div class="nav-right">
       <span class="nav-email" id="navEmail"></span>
@@ -824,6 +824,9 @@
     const auth = firebase.auth();
     const db = firebase.firestore();
     configureFirebaseEmulators(auth, db);
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(error => {
+      console.error('Unable to persist Firebase session:', error);
+    });
 
     let currentUser = null;
     let userData = null;
@@ -1178,6 +1181,10 @@
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.H
       });
+      const brand = document.createElement('div');
+      brand.textContent = 'Powered by Fotoji';
+      brand.style.cssText = 'margin-top:10px;font-size:.8rem;font-weight:800;color:#2563eb;letter-spacing:.02em';
+      container.appendChild(brand);
     }
 
     function clearQR() {
@@ -1185,14 +1192,44 @@
       document.getElementById('uploadLink').textContent = '';
     }
 
-    function downloadQR() {
-      const img = document.querySelector('#qrCanvas img');
-      if (img) {
-        const link = document.createElement('a');
-        link.download = 'events-in-qr.png';
-        link.href = img.src;
-        link.click();
+    async function downloadQR() {
+      const qrImage = document.querySelector('#qrCanvas img');
+      const qrCanvas = document.querySelector('#qrCanvas canvas');
+      const source = qrImage || qrCanvas;
+      if (!source) return;
+
+      if (qrImage && !qrImage.complete) {
+        await new Promise((resolve, reject) => {
+          qrImage.addEventListener('load', resolve, { once: true });
+          qrImage.addEventListener('error', reject, { once: true });
+        });
       }
+
+      const output = document.createElement('canvas');
+      output.width = 720;
+      output.height = 840;
+      const context = output.getContext('2d');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, output.width, output.height);
+
+      // Keep a generous white quiet zone around the untouched QR artwork.
+      context.imageSmoothingEnabled = false;
+      context.drawImage(source, 80, 70, 560, 560);
+      const gradient = context.createLinearGradient(170, 0, 550, 0);
+      gradient.addColorStop(0, '#7c3aed');
+      gradient.addColorStop(.55, '#2563eb');
+      gradient.addColorStop(1, '#06b6d4');
+      context.fillStyle = gradient;
+      context.fillRect(80, 680, 560, 8);
+      context.fillStyle = '#111827';
+      context.textAlign = 'center';
+      context.font = '700 34px Poppins, sans-serif';
+      context.fillText('Powered by Fotoji', 360, 755);
+
+      const link = document.createElement('a');
+      link.download = 'fotoji-event-qr.png';
+      link.href = output.toDataURL('image/png');
+      link.click();
     }
 
     async function copyLink() {
@@ -1265,7 +1302,7 @@ async function deleteUpload(uploadId) {
         const objectUrl = URL.createObjectURL(archiveBlob);
         const link = document.createElement('a');
         link.href = objectUrl;
-        link.download = 'events-in-gallery.zip';
+        link.download = 'fotoji-gallery.zip';
         link.click();
         URL.revokeObjectURL(objectUrl);
       } catch (error) {

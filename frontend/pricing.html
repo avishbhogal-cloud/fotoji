@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pricing - Events In</title>
+  <title>Pricing - Fotoji</title>
   <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
   <link
     href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
@@ -15,9 +15,9 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     :root {
-      --red: #dc2626;
+      --red: #7c3aed;
       --red-dark: #b91c1c;
-      --navy: #1e3a8a;
+      --navy: #111827;
       --navy-dark: #172554;
       --white: #ffffff;
       --gray-light: #f9fafb;
@@ -638,7 +638,7 @@
   <nav>
     <div class="container nav-container">
       <div class="logo">
-        <a href="index.html"><img src="images/logo.png" alt="Events In Logo"></a>
+        <a href="index.html"><img src="images/fotoji-logo.jpg" alt="Fotoji logo"></a>
       </div>
       <div class="nav-links" id="navLinks">
         <a href="index.html#features">Features</a>
@@ -646,7 +646,7 @@
         <a href="index.html#occasions">Occasions</a>
         <a href="pricing.html" class="active">Pricing</a>
         <div class="auth-buttons">
-          <a href="dashboard.html" class="btn-login">Log In</a>
+          <a href="dashboard.html" id="authNavLink" class="btn-login">Log In</a>
         </div>
       </div>
       <button class="mobile-menu" id="mobileMenu"><i class="fas fa-bars"></i></button>
@@ -731,7 +731,7 @@
       <div class="trust-badges">
         <div class="trust-badge"><i class="fas fa-lock"></i> Secure Payments via Payfast</div>
         <div class="trust-badge"><i class="fas fa-shield-alt"></i> Firebase Protected Storage</div>
-        <div class="trust-badge"><i class="fas fa-headset"></i> Local SA Support</div>
+        <div class="trust-badge"><i class="fas fa-headset"></i> Friendly Support</div>
         <div class="trust-badge"><i class="fas fa-bolt"></i> Instant Setup</div>
       </div>
 
@@ -742,14 +742,16 @@
   <section class="auth-section" id="auth-section">
     <div class="container">
       <div class="auth-card">
-        <h2>Login / Register</h2>
-        <p>Create your account or log in to access your event dashboard</p>
+        <h2 id="authHeading">Login / Register</h2>
+        <p id="authDescription">Create your account or log in to access your event dashboard</p>
         <div id="authMsg" class="auth-msg"></div>
         <label class="auth-label">Email Address</label>
         <input type="email" id="email" class="auth-input" required placeholder="you@example.com" />
-        <label class="auth-label">Password</label>
-        <input type="password" id="password" class="auth-input" required minlength="6"
-          placeholder="Min. 6 characters" />
+        <div id="passwordField">
+          <label class="auth-label">Password</label>
+          <input type="password" id="password" class="auth-input" required minlength="6"
+            placeholder="Min. 6 characters" />
+        </div>
         <label class="auth-label">Event Name</label>
         <input type="text" id="eventName" class="auth-input" maxlength="120" placeholder="e.g. Thabo's 30th Birthday" />
         <p id="selectedPlanBadge"></p>
@@ -766,19 +768,11 @@
         <!-- Logo + description + social icons -->
         <div>
           <div class="logo" style="margin-bottom:1rem;">
-            <img src="images/logo.png" alt="Events In" style="height:35px; filter:brightness(0) invert(1);">
+            <img src="images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;">
           </div>
           <p style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
             Collect every moment from your event guests — simple, secure, no apps needed.
           </p>
-          <div style="margin-top:1rem; display:flex; gap:1rem;">
-            <a href="https://www.instagram.com/events_in_za/" target="_blank" style="color:#64748b; font-size:1.2rem;">
-              <i class="fab fa-instagram"></i>
-            </a>
-            <a href="https://www.facebook.com/eventsinza" target="_blank" style="color:#64748b; font-size:1.2rem;">
-              <i class="fab fa-facebook"></i>
-            </a>
-          </div>
         </div>
 
         <!-- Product (includes Contact) -->
@@ -796,7 +790,7 @@
           <h4>Legal</h4>
           <a href="privacy-policy.html">Privacy Policy</a>
           <a href="terms-and-conditions.html">Terms of Service</a>
-          <a href="refunds-cancellations.html">Refund Policy</a>
+          <a href="refunds.html">Refund Policy</a>
           <a href="disclaimer.html">Disclaimer</a>
           <a href="content-moderation.html">Content Moderation</a>
           <a href="acceptable-use.html">Acceptable Use</a>
@@ -804,8 +798,7 @@
       </div>
 
       <div class="footer-bottom">
-        <div class="copyright">© 2026 Events-In. All rights reserved.</div>
-        <div class="copyright">Made by 6th Tally</div>
+        <div class="copyright">© 2026 Fotoji. All rights reserved.</div>
       </div>
     </div>
   </footer>
@@ -819,8 +812,12 @@
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
     configureFirebaseEmulators(auth, null);
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(error => {
+      console.error('Unable to persist Firebase session:', error);
+    });
 
     let selectedPlan = 'free';
+    let authenticatedUser = null;
 
     function showMsg(text, type) {
       const el = document.getElementById('authMsg');
@@ -828,11 +825,56 @@
       el.className = `auth-msg ${type}`;
     }
 
+    function renderAuthState(user = authenticatedUser || auth.currentUser) {
+      authenticatedUser = user || null;
+      const authNavLink = document.getElementById('authNavLink');
+      const emailInput = document.getElementById('email');
+      const passwordInput = document.getElementById('password');
+      const registerButton = document.getElementById('registerBtn');
+      const passwordField = document.getElementById('passwordField');
+      const authHeading = document.getElementById('authHeading');
+      const authDescription = document.getElementById('authDescription');
+      const loginButton = document.getElementById('loginBtn');
+
+      if (authenticatedUser) {
+        authNavLink.textContent = 'Dashboard';
+        authNavLink.href = 'dashboard.html';
+        emailInput.value = authenticatedUser.email || '';
+        emailInput.readOnly = true;
+        emailInput.setAttribute('aria-readonly', 'true');
+        passwordInput.required = false;
+        passwordInput.value = '';
+        passwordField.hidden = true;
+        authHeading.textContent = 'Create a new event';
+        authDescription.textContent = 'You are signed in. Add an event name to create your event.';
+        registerButton.textContent = 'Create Event';
+        loginButton.hidden = true;
+        const badge = document.getElementById('selectedPlanBadge');
+        if (badge && !badge.textContent.startsWith('Selected:')) {
+          badge.textContent = 'Logged in as ' + authenticatedUser.email;
+        }
+        return;
+      }
+
+      authNavLink.textContent = 'Log In';
+      authNavLink.href = 'dashboard.html';
+      emailInput.readOnly = false;
+      emailInput.removeAttribute('aria-readonly');
+      passwordInput.required = true;
+      passwordInput.placeholder = 'Min. 6 characters';
+      passwordField.hidden = false;
+      authHeading.textContent = 'Login / Register';
+      authDescription.textContent = 'Create your account or log in to access your event dashboard';
+      registerButton.textContent = 'Register & Pay';
+      loginButton.hidden = false;
+    }
+
     function selectPlan(plan) {
       selectedPlan = plan;
       const labels = { free: 'Free', personal: 'Personal – R150', event: 'Event – R250', pro: 'Pro – R500' };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
+      renderAuthState();
       document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
     }
 
@@ -854,17 +896,10 @@
 
     window.addEventListener('DOMContentLoaded', handleUrlPlan);
 
-    auth.onAuthStateChanged(user => {
-      if (user) {
-        const badge = document.getElementById('selectedPlanBadge');
-        if (badge && !badge.textContent.startsWith('Selected:')) {
-          badge.textContent = 'Logged in as ' + user.email;
-        }
-      }
-    });
+    auth.onAuthStateChanged(renderAuthState);
 
     document.getElementById('registerBtn').addEventListener('click', async () => {
-      const email = document.getElementById('email').value.trim();
+      const email = (authenticatedUser?.email || document.getElementById('email').value).trim();
       const password = document.getElementById('password').value;
       const eventName = document.getElementById('eventName').value.trim();
       const btn = document.getElementById('registerBtn');
@@ -874,6 +909,26 @@
       const plan = selectedPlan;
 
       if (plan === 'free') {
+        if (authenticatedUser) {
+          btn.disabled = true;
+          btn.textContent = 'Creating event...';
+          try {
+            const idToken = await authenticatedUser.getIdToken();
+            const res = await fetch(`${BACKEND_URL}/api/events/free`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+              body: JSON.stringify({ name: eventName })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Unable to create event');
+            window.location.href = `dashboard.html?event=${encodeURIComponent(data.event.id)}`;
+          } catch (err) {
+            showMsg(err.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Create Event';
+          }
+          return;
+        }
         if (!password) { showMsg('Please choose a password for the free account.', 'error'); return; }
         btn.disabled = true;
         btn.textContent = 'Creating account...';

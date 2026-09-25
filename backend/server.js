@@ -602,6 +602,39 @@ app.post('/api/events', requireAuth, async (req, res) => {
   }
 });
 
+// Authenticated owners can provision an additional free event without going
+// through account registration. The owner is taken from the verified token;
+// no caller-supplied user ID or plan metadata is trusted.
+app.post('/api/events/free', requireAuth, registrationLimiter, async (req, res) => {
+  const name = normalizeText(req.body.name, 120, { required: true });
+  if (!name) return res.status(400).json({ error: 'A valid event name is required' });
+
+  try {
+    const ownerId = req.user.uid;
+    const eventId = crypto.randomBytes(18).toString('base64url');
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + PLAN_CATALOGUE.free.activeDays * 24 * 60 * 60 * 1000);
+    const event = {
+      ownerId,
+      name,
+      status: 'active',
+      planId: 'free',
+      photoQuota: PLAN_CATALOGUE.free.photoQuota,
+      uploadCount: 0,
+      pendingUploadCount: 0,
+      createdAt: admin.firestore.Timestamp.fromDate(now),
+      updatedAt: admin.firestore.Timestamp.fromDate(now),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+      entitlementId: `free_${eventId}`
+    };
+    await db.collection('events').doc(eventId).create(event);
+    res.status(201).json({ event: { id: eventId, ...event } });
+  } catch (error) {
+    console.error('❌ Free event creation error:', error);
+    sendInternalError(res, 'Unable to create free event');
+  }
+});
+
 app.patch('/api/events/:eventId', requireAuth, async (req, res) => {
   const name = req.body.name === undefined ? undefined : normalizeText(req.body.name, 120, { required: true });
   const action = req.body.action === undefined ? undefined : normalizeText(req.body.action, 20, { required: true });
@@ -1308,12 +1341,12 @@ async function validatePayFastNotification(fields) {
 
 async function sendAccountAccessEmail(email, existingAccount) {
   const link = await admin.auth().generatePasswordResetLink(email, { url: `${FRONTEND_PUBLIC_URL}/dashboard.html` });
-  const subject = existingAccount ? 'Your Events In gallery payment is complete' : 'Set up your Events In password';
+  const subject = existingAccount ? 'Your Fotoji gallery payment is complete' : 'Set up your Fotoji password';
   await sendEmail(email, subject, `
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-      <h2 style="color:#1e3a8a;">Your gallery is ready</h2>
+      <h2 style="color:#2563eb;">Your gallery is ready</h2>
       <p style="color:#4b5563;">${existingAccount ? 'Your existing account has been activated.' : 'Create a password to access your new account.'}</p>
-      <a href="${escapeHtml(link)}" style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;">${existingAccount ? 'Reset password if needed' : 'Set up password'}</a>
+      <a href="${escapeHtml(link)}" style="display:inline-block;background:#7c3aed;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;">${existingAccount ? 'Reset password if needed' : 'Set up password'}</a>
     </div>
   `);
 }
@@ -1362,7 +1395,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
       notify_url: `${BACKEND_PUBLIC_URL}/api/payfast-notify`,
       m_payment_id: checkoutId,
       amount: (plan.priceCents / 100).toFixed(2),
-      item_name: `Events In ${plan.name} plan`,
+      item_name: `Fotoji ${plan.name} plan`,
       email_address: email
     };
     fields.signature = payFastSignature(fields);
@@ -1710,13 +1743,13 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
       `New contact message from ${name} ${surname || ''}`,
       `
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-        <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
-        <h2 style="color:#1e3a8a;">New Contact Message</h2>
+        <img src="${FRONTEND_PUBLIC_URL}/images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;margin-bottom:1.5rem;" />
+        <h2 style="color:#2563eb;">New Contact Message</h2>
         <p><strong>Name:</strong> ${safeName} ${safeSurname}</p>
         <p><strong>Email:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
         <p><strong>Message:</strong></p>
-        <p style="background:#f9fafb;padding:1rem;border-radius:8px;color:#374151;border-left:4px solid #dc2626;">${safeMessage}</p>
-        <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
+        <p style="background:#f9fafb;padding:1rem;border-radius:8px;color:#374151;border-left:4px solid #7c3aed;">${safeMessage}</p>
+        <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Fotoji</p>
       </div>
       `
     );
@@ -1724,15 +1757,15 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
     // Auto-reply to the sender
     await sendEmail(
       email,
-      "We've received your message — Events In",
+      "We've received your message — Fotoji",
       `
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-        <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
-        <h2 style="color:#1e3a8a;">We got your message!</h2>
+        <img src="${FRONTEND_PUBLIC_URL}/images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;margin-bottom:1.5rem;" />
+        <h2 style="color:#2563eb;">We got your message!</h2>
         <p style="color:#4b5563;">Hi ${safeName},</p>
-        <p style="color:#4b5563;">Thanks for getting in touch with Events In. We've received your message and will get back to you as soon as possible.</p>
-        <p style="color:#4b5563;">In the meantime, feel free to explore our <a href="${FRONTEND_PUBLIC_URL}/pricing.html" style="color:#dc2626;">pricing plans</a>.</p>
-        <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
+        <p style="color:#4b5563;">Thanks for getting in touch with Fotoji. We've received your message and will get back to you as soon as possible.</p>
+        <p style="color:#4b5563;">In the meantime, feel free to explore our <a href="${FRONTEND_PUBLIC_URL}/pricing.html" style="color:#7c3aed;">pricing plans</a>.</p>
+        <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Fotoji</p>
       </div>
       `
     );
@@ -1773,19 +1806,19 @@ app.get('/api/cron/send-reminders', requireCron, async (req, res) => {
       const expiry = toDate(event.expiresAt).toLocaleDateString('en-ZA');
       await sendEmail(
         user.email,
-        'Your Events In gallery expires in 3 days — download your photos!',
+        'Your Fotoji gallery expires in 3 days — download your photos!',
         `
         <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-          <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
-          <h2 style="color:#1e3a8a;">Your gallery expires on ${expiry}</h2>
+          <img src="${FRONTEND_PUBLIC_URL}/images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;margin-bottom:1.5rem;" />
+          <h2 style="color:#2563eb;">Your gallery expires on ${expiry}</h2>
           <p style="color:#4b5563;">Hi there,</p>
-          <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> will expire in <strong>3 days</strong> on <strong>${expiry}</strong>.</p>
+          <p style="color:#4b5563;">Your <strong>Fotoji</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> will expire in <strong>3 days</strong> on <strong>${expiry}</strong>.</p>
           <p style="color:#4b5563;">Please log in and download your photos as a ZIP before they are removed.</p>
           <a href="${FRONTEND_PUBLIC_URL}/dashboard.html?event=${encodeURIComponent(doc.id)}"
-             style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
+             style="display:inline-block;background:#7c3aed;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
             Download My Photos
           </a>
-          <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
+          <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Fotoji</p>
         </div>
         `
       );
@@ -1867,20 +1900,20 @@ app.get('/api/cron/process-expired', requireCron, async (req, res) => {
         if (user.email) {
           await sendEmail(
             user.email,
-            'Your Events In gallery has expired',
+            'Your Fotoji gallery has expired',
             `
             <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:2rem;">
-              <img src="${FRONTEND_PUBLIC_URL}/images/logo.png" style="height:40px;margin-bottom:1.5rem;" />
-              <h2 style="color:#1e3a8a;">Your gallery has expired</h2>
+              <img src="${FRONTEND_PUBLIC_URL}/images/fotoji-logo.jpg" alt="Fotoji" style="height:48px;border-radius:12px;margin-bottom:1.5rem;" />
+              <h2 style="color:#2563eb;">Your gallery has expired</h2>
               <p style="color:#4b5563;">Hi there,</p>
-              <p style="color:#4b5563;">Your <strong>Events In</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> has now expired and your photos have been archived.</p>
+              <p style="color:#4b5563;">Your <strong>Fotoji</strong> gallery for <strong>${escapeHtml(event.name || 'your event')}</strong> has now expired and your photos have been archived.</p>
               <p style="color:#4b5563;">If you still need access to your photos, please contact us and we can assist.</p>
               <p style="color:#4b5563;">Want to start a new event? You can register again at any time.</p>
               <a href="${FRONTEND_PUBLIC_URL}/pricing.html"
-                 style="display:inline-block;background:#dc2626;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
+                 style="display:inline-block;background:#7c3aed;color:white;padding:0.9rem 2rem;border-radius:10px;text-decoration:none;font-weight:700;margin:1.5rem 0;">
                 Start a New Event
               </a>
-              <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Events In · South Africa</p>
+              <p style="color:#9ca3af;font-size:0.85rem;margin-top:2rem;">Fotoji</p>
             </div>
             `
           );
@@ -2048,7 +2081,7 @@ app.use((error, req, res, next) => {
 if (require.main === module) {
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
-    console.log(`🚀 Events In backend running on port ${PORT}`);
+    console.log(`🚀 Fotoji backend running on port ${PORT}`);
   });
 } else {
   module.exports = app;

@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upload Your Photos - Events In</title>
+  <title>Upload Your Photos - Fotoji</title>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -12,8 +12,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     :root {
-      --red: #dc2626;
-      --navy: #1e3a8a;
+      --red: #7c3aed;
+      --navy: #111827;
       --green: #10b981;
     }
 
@@ -61,7 +61,7 @@
     }
 
     #dropZone {
-      border: 3px dashed #dc2626;
+      border: 3px dashed #7c3aed;
       border-radius: 20px;
       padding: 50px 20px;
       text-align: center;
@@ -500,7 +500,7 @@
 <body>
   <div class="container">
     <div class="logo-header">
-      <a href="index.html"><img src="images/logo.png" alt="Events In" style="height:48px;margin-bottom:0.5rem"></a>
+      <a href="index.html"><img src="images/fotoji-logo.jpg" alt="Fotoji" style="height:64px;border-radius:16px;margin-bottom:0.5rem"></a>
     </div>
     <div class="event-name-display" id="eventNameDisplay">Share Your Memories</div>
 
@@ -908,7 +908,7 @@
 
         } catch (err) {
           console.error(`Failed to upload ${file.name}:`, err);
-          overlay.innerHTML = `<i class="fas fa-times-circle" style="font-size:1.8rem;color:#dc2626"></i><span style="font-size:0.7rem;margin-top:4px">${err.message}</span>`;
+          overlay.innerHTML = `<i class="fas fa-times-circle" style="font-size:1.8rem;color:#7c3aed"></i><span style="font-size:0.7rem;margin-top:4px">${err.message}</span>`;
           failCount++;
         }
       }

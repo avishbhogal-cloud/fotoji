@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 const server = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
 const dashboard = fs.readFileSync(path.join(__dirname, '../../frontend/dashboard.html'), 'utf8');
+const pricing = fs.readFileSync(path.join(__dirname, '../../frontend/pricing.html'), 'utf8');
 const upload = fs.readFileSync(path.join(__dirname, '../../frontend/upload.html'), 'utf8');
 const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
 const rules = fs.readFileSync(path.join(__dirname, '../../frontend/firestore.rules'), 'utf8');
@@ -17,6 +18,15 @@ test('multi-event routes authorize owners and bind event-scoped records', () => 
   assert.match(server, /eventId: event\.id/);
   assert.match(server, /where\('eventId', '==', event\.id\)/);
   assert.match(server, /mediaFolder\(ownerId, event\.id/);
+});
+
+test('authenticated pricing flow preserves Firebase session and creates owner-bound free events', () => {
+  assert.match(server, /app\.post\('\/api\/events\/free', requireAuth, registrationLimiter/);
+  assert.match(server, /ownerId,\s*name,\s*status: 'active',\s*planId: 'free'/s);
+  assert.match(pricing, /setPersistence\(firebase\.auth\.Auth\.Persistence\.LOCAL\)/);
+  assert.match(pricing, /api\/events\/free/);
+  assert.match(pricing, /Authorization': `Bearer \$\{idToken\}`/);
+  assert.match(pricing, /authNavLink\.textContent = 'Dashboard'/);
 });
 
 test('owner UI selects an event for management and upload', () => {
