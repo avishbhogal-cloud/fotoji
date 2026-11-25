@@ -482,6 +482,38 @@ test('invite create, rotate, status and revoke lifecycle never exposes hashes', 
   assert.equal(latestTokenUse.status, 401);
 });
 
+test('automatic first invite is server-idempotent and does not recreate after revocation', async () => {
+  addEvent('event-1');
+  const first = await supertest(app)
+    .post('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({ eventId: 'event-1', ensure: true });
+  assert.equal(first.status, 201);
+  const firstToken = first.body.token;
+
+  const concurrentRetry = await supertest(app)
+    .post('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({ eventId: 'event-1', ensure: true });
+  assert.equal(concurrentRetry.status, 409);
+  assert.equal(concurrentRetry.body.code, 'INVITE_ALREADY_INITIALIZED');
+  assert.equal(state.guest_upload_invites.size, 1);
+
+  const revoke = await supertest(app)
+    .delete('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({ eventId: 'event-1' });
+  assert.equal(revoke.status, 200);
+
+  const afterRevoke = await supertest(app)
+    .post('/api/guest-invites')
+    .set('Authorization', 'Bearer owner-token')
+    .send({ eventId: 'event-1', ensure: true });
+  assert.equal(afterRevoke.status, 409);
+  assert.equal(state.guest_upload_invites.size, 1);
+  assert.equal(state.guest_upload_invites.get(crypto.createHash('sha256').update(firstToken).digest('hex')).revoked, true);
+});
+
 test('expired reservation cleanup releases quota during session access', async () => {
   addInvite();
   state.users.get('owner-1').pending_upload_count = 2;

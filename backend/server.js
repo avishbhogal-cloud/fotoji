@@ -683,6 +683,7 @@ app.get('/api/guest-invites', requireAuth, async (req, res) => {
 app.post('/api/guest-invites', requireAuth, async (req, res) => {
   try {
     const ownerId = req.user.uid;
+    const ensureInitialInvite = req.body.ensure === true;
     const event = await resolveOwnedEvent(ownerId, req.body.eventId);
     if (event.error) return res.status(event.statusCode).json({ error: event.error });
     const unavailable = eventUnavailableReason(event.data);
@@ -711,6 +712,15 @@ app.post('/api/guest-invites', requireAuth, async (req, res) => {
         throw error;
       }
 
+      // Automatic first-invite creation is idempotent per event. The marker is
+      // written in the same transaction as the invite so concurrent tabs cannot
+      // rotate one another's first link, and revocation remains final until the
+      // owner explicitly rotates a new link.
+      if (ensureInitialInvite && currentEvent.firstInviteCreated === true) {
+        inviteResult = { alreadyInitialized: true };
+        return;
+      }
+
       const expiresAt = inviteExpiryFor(currentEvent);
       for (const existingDoc of existingInviteDocs) {
         if (activeInviteData(existingDoc)) {
@@ -729,8 +739,13 @@ app.post('/api/guest-invites', requireAuth, async (req, res) => {
         revoked: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
+      transaction.update(event.ref, { firstInviteCreated: true });
       inviteResult = { expiresAt, eventName: currentEvent.name || currentEvent.event_name || 'My Event' };
     });
+
+    if (inviteResult.alreadyInitialized) {
+      return res.status(409).json({ error: 'Guest upload link already initialized', code: 'INVITE_ALREADY_INITIALIZED' });
+    }
 
     res.status(201).json({
       token,
