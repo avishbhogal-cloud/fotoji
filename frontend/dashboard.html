@@ -1224,7 +1224,8 @@
 
       const container = document.getElementById('qrCanvas');
       container.innerHTML = '';
-      new QRCode(container, {
+      const generated = document.createElement('div');
+      const qrCode = new QRCode(generated, {
         text: uploadUrl,
         width: 600,
         height: 600,
@@ -1232,13 +1233,23 @@
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.H
       });
-      const qr = container.querySelector('canvas');
-      if (qr) {
-        applyQrWordmark(qr);
-        qr.style.width = '180px';
-        qr.style.height = '180px';
-        qr.setAttribute('aria-label', 'Guest upload QR code');
-      }
+      const source = generated.querySelector('canvas');
+      if (!source || !qrCode._oQRCode) return clearQR();
+      const moduleCount = qrCode._oQRCode.getModuleCount();
+      const quietZone = Math.ceil((4 * source.width) / moduleCount);
+      const qr = document.createElement('canvas');
+      qr.width = source.width + quietZone * 2;
+      qr.height = source.height + quietZone * 2;
+      const qrContext = qr.getContext('2d');
+      qrContext.fillStyle = '#ffffff';
+      qrContext.fillRect(0, 0, qr.width, qr.height);
+      qrContext.imageSmoothingEnabled = false;
+      qrContext.drawImage(source, quietZone, quietZone);
+      applyQrWordmark(qr);
+      qr.style.width = '180px';
+      qr.style.height = '180px';
+      qr.setAttribute('aria-label', 'Guest upload QR code');
+      container.appendChild(qr);
       const brand = document.createElement('div');
       brand.textContent = 'Powered by Fotoji';
       brand.style.cssText = 'margin-top:10px;font-size:.8rem;font-weight:800;color:#2563eb;letter-spacing:.02em';

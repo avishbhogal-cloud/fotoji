@@ -41,8 +41,9 @@ test('dashboard creates one initial invite and renders an allow-listed high-reso
   assert.match(dashboard, /Preparing your guest upload link/);
   assert.match(dashboard, /api\/guest-invites/);
   assert.match(dashboard, /inviteCreationLockKey/);
-  assert.match(dashboard, /new QRCode\(container, \{[\s\S]*width: 600,[\s\S]*height: 600,[\s\S]*colorDark: '#000000',[\s\S]*correctLevel: QRCode\.CorrectLevel\.H/s);
+  assert.match(dashboard, /new QRCode\(generated, \{[\s\S]*width: 600,[\s\S]*height: 600,[\s\S]*colorDark: '#000000',[\s\S]*correctLevel: QRCode\.CorrectLevel\.H/s);
   assert.match(dashboard, /function applyQrWordmark\(canvas\)/);
+  assert.match(dashboard, /const quietZone = Math\.ceil\(\(4 \* source\.width\) \/ moduleCount\)/);
   assert.match(dashboard, /new Set\(\['www\.fotoji\.co\.za', 'fotoji\.co\.za', 'www\.fotoji\.in', 'fotoji\.in'\]\)/);
   assert.match(dashboard, /const source = qrCanvas \|\| qrImage/);
 });
