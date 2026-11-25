@@ -100,6 +100,18 @@
       z-index: 100;
     }
 
+    #authLoading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--navy);
+      color: white;
+      font-weight: 600;
+      z-index: 101;
+    }
+
     .login-box {
       background: white;
       border-radius: 24px;
@@ -655,8 +667,10 @@
 
 <body>
 
+  <div id="authLoading" role="status" aria-live="polite">Loading your dashboard…</div>
+
   <!-- Login Overlay -->
-  <div id="loginOverlay">
+  <div id="loginOverlay" style="display:none">
     <div class="login-box">
       <div style="text-align:center;margin-bottom:1.2rem"><img src="images/fotoji-logo.jpg" alt="Fotoji"
           style="height:44px"></div>
@@ -694,7 +708,7 @@
       <h2 style="margin-bottom:.5rem">Your Events</h2>
       <p style="color:var(--gray);margin-bottom:1rem">Choose an event to manage its uploads, invite and gallery.</p>
       <div id="eventList" style="display:grid;gap:.8rem"></div>
-      <p style="margin-top:1rem"><a href="pricing.html" class="save-event-btn" style="display:inline-block;text-decoration:none">Create another event</a></p>
+      <p style="margin-top:1rem"><a href="pricing.html#auth-section" class="save-event-btn" style="display:inline-block;text-decoration:none">Create another event</a></p>
     </div>
 
     <div id="eventManagement">
@@ -862,11 +876,13 @@
     auth.onAuthStateChanged(async user => {
       if (user) {
         currentUser = user;
+        document.getElementById('authLoading').style.display = 'none';
         document.getElementById('loginOverlay').style.display = 'none';
         document.getElementById('mainPage').style.display = 'block';
         document.getElementById('navEmail').textContent = user.email;
         await loadDashboard();
       } else {
+        document.getElementById('authLoading').style.display = 'none';
         if (stopUserListener) stopUserListener();
         if (stopUploadsListener) stopUploadsListener();
         stopUserListener = null;
@@ -1084,6 +1100,22 @@
       return `guest-upload-invite:${selectedEventId}`;
     }
 
+    function inviteCreationLockKey() {
+      return `${inviteStorageKey()}:creating`;
+    }
+
+    function configuredGuestSiteUrl() {
+      const configured = String(APP_CONFIG.publicSiteUrl || '').replace(/\/$/, '');
+      let parsed;
+      try { parsed = new URL(configured); } catch { parsed = null; }
+      const allowedHosts = new Set(['www.fotoji.co.za', 'fotoji.co.za', 'www.fotoji.in', 'fotoji.in']);
+      const localHost = ['localhost', '127.0.0.1'].includes(parsed?.hostname || '');
+      const allowed = parsed && (allowedHosts.has(parsed.hostname) || localHost);
+      return allowed && (parsed.protocol === 'https:' || (localHost && parsed.protocol === 'http:'))
+        ? configured
+        : window.location.origin;
+    }
+
     async function authenticatedRequest(path, options = {}) {
       const idToken = await currentUser.getIdToken();
       return fetch(`${BACKEND}${path}`, {
@@ -1124,9 +1156,27 @@
           expiryElement.textContent = 'Rotate the invite to generate a new shareable QR code.';
           clearQR();
         } else {
-          statusElement.textContent = 'No active guest upload link';
-          expiryElement.textContent = 'Create an invite to begin accepting guest uploads.';
-          clearQR();
+          const lock = Number(localStorage.getItem(inviteCreationLockKey()) || 0);
+          if (lock && Date.now() - lock < 30_000) {
+            statusElement.textContent = 'Preparing your guest upload link…';
+            expiryElement.textContent = 'Your QR code will appear shortly.';
+            clearQR();
+          } else {
+            localStorage.setItem(inviteCreationLockKey(), String(Date.now()));
+            statusElement.textContent = 'Preparing your guest upload link…';
+            expiryElement.textContent = 'Your QR code will appear shortly.';
+            clearQR();
+            const response = await authenticatedRequest('/api/guest-invites', {
+              method: 'POST',
+              body: JSON.stringify({ eventId: selectedEventId })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.token) throw new Error(data.error || 'Unable to create guest upload link');
+            localStorage.removeItem(inviteCreationLockKey());
+            activeInviteToken = data.token;
+            localStorage.setItem(inviteStorageKey(), data.token);
+            await loadInviteStatus();
+          }
         }
       } catch (error) {
         statusElement.textContent = 'Invite status unavailable';
@@ -1168,23 +1218,50 @@
 
     function generateQR(inviteToken) {
       if (!inviteToken) return clearQR();
-      const uploadUrl = `${window.location.origin}/upload.html?invite=${encodeURIComponent(inviteToken)}`;
+      const publicSiteUrl = configuredGuestSiteUrl();
+      const uploadUrl = `${publicSiteUrl}/upload.html?invite=${encodeURIComponent(inviteToken)}`;
       document.getElementById('uploadLink').textContent = uploadUrl;
 
       const container = document.getElementById('qrCanvas');
       container.innerHTML = '';
       new QRCode(container, {
         text: uploadUrl,
-        width: 140,
-        height: 140,
-        colorDark: '#1e3a8a',
+        width: 600,
+        height: 600,
+        colorDark: '#000000',
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.H
       });
+      const qr = container.querySelector('canvas');
+      if (qr) {
+        applyQrWordmark(qr);
+        qr.style.width = '180px';
+        qr.style.height = '180px';
+        qr.setAttribute('aria-label', 'Guest upload QR code');
+      }
       const brand = document.createElement('div');
       brand.textContent = 'Powered by Fotoji';
       brand.style.cssText = 'margin-top:10px;font-size:.8rem;font-weight:800;color:#2563eb;letter-spacing:.02em';
       container.appendChild(brand);
+    }
+
+    function applyQrWordmark(canvas) {
+      const context = canvas.getContext('2d');
+      const size = canvas.width;
+      const boxWidth = Math.round(size * 0.18);
+      const boxHeight = Math.round(size * 0.08);
+      const left = Math.round((size - boxWidth) / 2);
+      const top = Math.round((size - boxHeight) / 2);
+      context.fillStyle = '#ffffff';
+      context.fillRect(left, top, boxWidth, boxHeight);
+      context.strokeStyle = '#ffffff';
+      context.lineWidth = Math.max(2, Math.round(size * 0.006));
+      context.strokeRect(left, top, boxWidth, boxHeight);
+      context.fillStyle = '#000000';
+      context.font = `800 ${Math.round(size * 0.038)}px Arial, sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('FOTOJI', size / 2, size / 2 + 1);
     }
 
     function clearQR() {
@@ -1195,7 +1272,7 @@
     async function downloadQR() {
       const qrImage = document.querySelector('#qrCanvas img');
       const qrCanvas = document.querySelector('#qrCanvas canvas');
-      const source = qrImage || qrCanvas;
+      const source = qrCanvas || qrImage;
       if (!source) return;
 
       if (qrImage && !qrImage.complete) {
@@ -1206,25 +1283,25 @@
       }
 
       const output = document.createElement('canvas');
-      output.width = 720;
-      output.height = 840;
+      output.width = 900;
+      output.height = 1040;
       const context = output.getContext('2d');
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, output.width, output.height);
 
       // Keep a generous white quiet zone around the untouched QR artwork.
       context.imageSmoothingEnabled = false;
-      context.drawImage(source, 80, 70, 560, 560);
+      context.drawImage(source, 120, 90, 660, 660);
       const gradient = context.createLinearGradient(170, 0, 550, 0);
       gradient.addColorStop(0, '#7c3aed');
       gradient.addColorStop(.55, '#2563eb');
       gradient.addColorStop(1, '#06b6d4');
       context.fillStyle = gradient;
-      context.fillRect(80, 680, 560, 8);
+      context.fillRect(120, 790, 660, 8);
       context.fillStyle = '#111827';
       context.textAlign = 'center';
-      context.font = '700 34px Poppins, sans-serif';
-      context.fillText('Powered by Fotoji', 360, 755);
+      context.font = '700 42px Poppins, sans-serif';
+      context.fillText('Powered by Fotoji', 450, 875);
 
       const link = document.createElement('a');
       link.download = 'fotoji-event-qr.png';
