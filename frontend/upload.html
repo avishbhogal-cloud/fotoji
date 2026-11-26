@@ -908,7 +908,14 @@
 
         } catch (err) {
           console.error(`Failed to upload ${file.name}:`, err);
-          overlay.innerHTML = `<i class="fas fa-times-circle" style="font-size:1.8rem;color:#7c3aed"></i><span style="font-size:0.7rem;margin-top:4px">${err.message}</span>`;
+          overlay.replaceChildren();
+          const errorIcon = document.createElement('i');
+          errorIcon.className = 'fas fa-times-circle';
+          errorIcon.style.cssText = 'font-size:1.8rem;color:#7c3aed';
+          const errorText = document.createElement('span');
+          errorText.style.cssText = 'font-size:0.7rem;margin-top:4px';
+          errorText.textContent = err.message || 'Upload failed';
+          overlay.append(errorIcon, errorText);
           failCount++;
         }
       }

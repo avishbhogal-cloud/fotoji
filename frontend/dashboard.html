@@ -790,11 +790,11 @@
         <p id="inviteExpiry" style="font-size:0.8rem;color:var(--gray);margin:0.2rem 0;"></p>
         <span class="qr-link" id="uploadLink"></span>
         <div class="qr-actions">
-          <button class="qr-btn primary" onclick="downloadQR()"><i class="fas fa-download"></i> Download QR</button>
-          <button class="qr-btn secondary" onclick="copyLink()"><i class="fas fa-copy"></i> Copy Link</button>
-          <button class="qr-btn secondary" onclick="shareLink()"><i class="fas fa-share-alt"></i> Share</button>
+          <button class="qr-btn primary" id="downloadQrBtn" onclick="downloadQR()" disabled><i class="fas fa-download"></i> Download QR</button>
+          <button class="qr-btn secondary" id="copyLinkBtn" onclick="copyLink()" disabled><i class="fas fa-copy"></i> Copy Link</button>
+          <button class="qr-btn secondary" id="shareLinkBtn" onclick="shareLink()" disabled><i class="fas fa-share-alt"></i> Share</button>
           <button class="qr-btn secondary" onclick="rotateInvite()"><i class="fas fa-sync-alt"></i> Create / Rotate</button>
-          <button class="qr-btn secondary" onclick="revokeInvite()"><i class="fas fa-ban"></i> Revoke</button>
+          <button class="qr-btn secondary" id="revokeInviteBtn" onclick="revokeInvite()" disabled><i class="fas fa-ban"></i> Revoke</button>
         </div>
       </div>
     </div>
@@ -1262,6 +1262,7 @@
       brand.textContent = 'Powered by Fotoji';
       brand.style.cssText = 'margin-top:10px;font-size:.8rem;font-weight:800;color:#2563eb;letter-spacing:.02em';
       container.appendChild(brand);
+      updateQrControls(true);
     }
 
     function applyQrWordmark(canvas) {
@@ -1286,6 +1287,16 @@
     function clearQR() {
       document.getElementById('qrCanvas').replaceChildren();
       document.getElementById('uploadLink').textContent = '';
+      updateQrControls(false);
+    }
+
+    function updateQrControls(usable) {
+      for (const id of ['downloadQrBtn', 'copyLinkBtn', 'shareLinkBtn']) {
+        const button = document.getElementById(id);
+        if (button) button.disabled = !usable;
+      }
+      const revokeButton = document.getElementById('revokeInviteBtn');
+      if (revokeButton) revokeButton.disabled = !usable;
     }
 
     async function downloadQR() {

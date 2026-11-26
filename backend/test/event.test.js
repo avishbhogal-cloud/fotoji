@@ -60,6 +60,15 @@ test('event market identity is server-derived, immutable in owner edits, and ret
   assert.match(dashboard, /APP_CONFIG\.environment === 'staging'\) return 'https:\/\/fotoji-staging\.web\.app'/);
 });
 
+test('QR controls and upload failures fail safely without unsafe HTML injection', () => {
+  assert.match(dashboard, /id="downloadQrBtn"[^>]*disabled/);
+  assert.match(dashboard, /id="copyLinkBtn"[^>]*disabled/);
+  assert.match(dashboard, /id="shareLinkBtn"[^>]*disabled/);
+  assert.match(dashboard, /function updateQrControls\(usable\)/);
+  assert.match(upload, /errorText\.textContent = err\.message \|\| 'Upload failed'/);
+  assert.doesNotMatch(upload, /overlay\.innerHTML = `[^`]*\$\{err\.message\}/);
+});
+
 test('proposed rules deny client mutations and all guest server collections', () => {
   assert.match(rules, /match \/events\/\{eventId\}/);
   assert.match(rules, /allow write: if false/);

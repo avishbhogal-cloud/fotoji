@@ -17,19 +17,19 @@
   },
   "dependencies": {
     "archiver": "^7.0.1",
-    "cloudinary": "^2.10.1",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "express-rate-limit": "^8.6.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "firebase-admin": "^13.10.0",
     "helmet": "^8.3.0",
-    "nodemailer": "^9.0.5"
+    "nodemailer": "^10.6.1"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",
-    "firebase": "^12.2.1",
-    "firebase-tools": "^15.28.2",
-    "supertest": "^7.2.2"
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.37.0",
+    "supertest": "^7.3.2"
   }
 }
