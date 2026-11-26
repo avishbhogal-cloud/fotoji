@@ -846,6 +846,7 @@
     let userData = null;
     let uploads = [];
     let activeInviteToken = null;
+    let selectedEventMarket = null;
     let selectedEventId = safeDocumentId(new URLSearchParams(window.location.search).get('event'));
     let stopUserListener = null;
     let stopUploadsListener = null;
@@ -922,6 +923,9 @@
         const eventResponse = await authenticatedRequest(`/api/events/${encodeURIComponent(selectedEventId)}`);
         const eventPayload = await eventResponse.json().catch(() => ({}));
         if (!eventResponse.ok) throw new Error(eventPayload.error || 'Event was not found.');
+        selectedEventMarket = eventPayload.event.market === 'za' || eventPayload.event.market === 'in'
+          ? eventPayload.event.market
+          : null;
         const legacy = eventPayload.event.legacy === true;
         const eventRef = legacy
           ? db.collection('users').doc(currentUser.uid)
@@ -1104,16 +1108,20 @@
       return `${inviteStorageKey()}:creating`;
     }
 
-    function configuredGuestSiteUrl() {
+    function configuredGuestSiteUrl(market = selectedEventMarket) {
       const configured = String(APP_CONFIG.publicSiteUrl || '').replace(/\/$/, '');
       let parsed;
       try { parsed = new URL(configured); } catch { parsed = null; }
       const allowedHosts = new Set(['www.fotoji.co.za', 'fotoji.co.za', 'www.fotoji.in', 'fotoji.in']);
       const localHost = ['localhost', '127.0.0.1'].includes(parsed?.hostname || '');
       const allowed = parsed && (allowedHosts.has(parsed.hostname) || localHost);
-      return allowed && (parsed.protocol === 'https:' || (localHost && parsed.protocol === 'http:'))
-        ? configured
-        : window.location.origin;
+      if (!allowed || !(parsed.protocol === 'https:' || (localHost && parsed.protocol === 'http:'))) {
+        return window.location.origin;
+      }
+      if (APP_CONFIG.environment === 'staging') return 'https://fotoji-staging.web.app';
+      if (APP_CONFIG.environment === 'production' && market === 'za') return 'https://www.fotoji.co.za';
+      if (APP_CONFIG.environment === 'production' && market === 'in') return 'https://www.fotoji.in';
+      return configured;
     }
 
     async function authenticatedRequest(path, options = {}) {
@@ -1218,7 +1226,7 @@
 
     function generateQR(inviteToken) {
       if (!inviteToken) return clearQR();
-      const publicSiteUrl = configuredGuestSiteUrl();
+      const publicSiteUrl = configuredGuestSiteUrl(selectedEventMarket);
       const uploadUrl = `${publicSiteUrl}/upload.html?invite=${encodeURIComponent(inviteToken)}`;
       document.getElementById('uploadLink').textContent = uploadUrl;
 

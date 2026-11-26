@@ -21,6 +21,26 @@ const CLOUDINARY_FOLDER_NAMESPACE = String(process.env.CLOUDINARY_FOLDER_NAMESPA
   .trim().replace(/^\/+|\/+$/g, '');
 const SMTP_FROM = String(process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
 const CONTACT_RECIPIENT = String(process.env.CONTACT_RECIPIENT || '').trim();
+const EVENT_MARKETS = new Set(['za', 'in']);
+
+function deriveEventMarket(environment = process.env) {
+  const explicit = String(environment.FOTOJI_MARKET || '').trim().toLowerCase();
+  if (EVENT_MARKETS.has(explicit)) return explicit;
+  try {
+    const host = new URL(String(environment.FRONTEND_PUBLIC_URL || '')).hostname.toLowerCase();
+    if (host === 'www.fotoji.in' || host === 'fotoji.in') return 'in';
+    if (host === 'www.fotoji.co.za' || host === 'fotoji.co.za') return 'za';
+  } catch {
+    // Local/test environments may intentionally omit a public URL.
+  }
+  return null;
+}
+
+const CONFIGURED_EVENT_MARKET = deriveEventMarket();
+const EVENT_IDENTITY_FIELDS = Object.freeze({
+  market: CONFIGURED_EVENT_MARKET,
+  environment: APP_ENV
+});
 
 function validateEnvironment(environment = process.env) {
   const environmentName = String(environment.APP_ENV || environment.NODE_ENV || 'local').trim().toLowerCase();
@@ -63,6 +83,8 @@ admin.initializeApp({
 const db = admin.firestore();
 const app = express();
 app.locals.validateEnvironment = validateEnvironment;
+app.locals.deriveEventMarket = deriveEventMarket;
+app.locals.eventIdentity = EVENT_IDENTITY_FIELDS;
 
 // ==================== CLOUDINARY INIT ====================
 cloudinary.config({
@@ -510,6 +532,8 @@ app.get('/api/events', requireAuth, async (req, res) => {
       return {
         id: doc.id,
         ...data,
+        market: EVENT_MARKETS.has(data.market) ? data.market : null,
+        marketResolutionRequired: !EVENT_MARKETS.has(data.market),
         status: unavailable === 'Event has expired' ? 'expired' : data.status,
         legacy: false
       };
@@ -538,6 +562,8 @@ app.get('/api/events/:eventId', requireAuth, async (req, res) => {
     res.json({ event: {
       id: event.id,
       ...event.data,
+      market: EVENT_MARKETS.has(event.data.market) ? event.data.market : null,
+      marketResolutionRequired: !EVENT_MARKETS.has(event.data.market),
       status: unavailable === 'Event has expired' ? 'expired' : event.data.status,
       uploadCount: uploadsSnap.size,
       legacy: event.legacy
@@ -577,6 +603,7 @@ app.post('/api/events', requireAuth, async (req, res) => {
         ownerId,
         name,
         status: 'active',
+        ...EVENT_IDENTITY_FIELDS,
         planId: entitlement.planId,
         photoQuota: entitlement.photoQuota,
         uploadCount: 0,
@@ -618,6 +645,7 @@ app.post('/api/events/free', requireAuth, registrationLimiter, async (req, res) 
       ownerId,
       name,
       status: 'active',
+      ...EVENT_IDENTITY_FIELDS,
       planId: 'free',
       photoQuota: PLAN_CATALOGUE.free.photoQuota,
       uploadCount: 0,
@@ -1516,6 +1544,7 @@ app.post('/api/payfast-notify', async (req, res) => {
           ownerId: firebaseUser.uid,
           name: checkout.eventName,
           status: 'active',
+          ...EVENT_IDENTITY_FIELDS,
           planId: checkout.planId,
           photoQuota: checkout.photoQuota,
           uploadCount: 0,
@@ -2027,6 +2056,7 @@ app.post('/api/admin/create-event', async (req, res) => {
       ownerId: userId,
       name: eventName || 'My Event',
       status: 'active',
+      ...EVENT_IDENTITY_FIELDS,
       planId: plan,
       photoQuota: plan === 'unlimited' ? 'unlimited' : getPhotoLimit(plan),
       uploadCount: 0,

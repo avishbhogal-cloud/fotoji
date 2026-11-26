@@ -22,7 +22,7 @@ test('multi-event routes authorize owners and bind event-scoped records', () => 
 
 test('authenticated pricing flow preserves Firebase session and creates owner-bound free events', () => {
   assert.match(server, /app\.post\('\/api\/events\/free', requireAuth, registrationLimiter/);
-  assert.match(server, /ownerId,\s*name,\s*status: 'active',\s*planId: 'free'/s);
+  assert.match(server, /ownerId,\s*name,\s*status: 'active',[\s\S]*planId: 'free'/s);
   assert.match(pricing, /setPersistence\(firebase\.auth\.Auth\.Persistence\.LOCAL\)/);
   assert.match(pricing, /api\/events\/free/);
   assert.match(pricing, /Authorization': `Bearer \$\{idToken\}`/);
@@ -46,6 +46,18 @@ test('dashboard creates one initial invite and renders an allow-listed high-reso
   assert.match(dashboard, /const quietZone = Math\.ceil\(\(4 \* source\.width\) \/ moduleCount\)/);
   assert.match(dashboard, /new Set\(\['www\.fotoji\.co\.za', 'fotoji\.co\.za', 'www\.fotoji\.in', 'fotoji\.in'\]\)/);
   assert.match(dashboard, /const source = qrCanvas \|\| qrImage/);
+});
+
+test('event market identity is server-derived, immutable in owner edits, and retained by QR rendering', () => {
+  assert.match(server, /const EVENT_MARKETS = new Set\(\['za', 'in'\]\)/);
+  assert.match(server, /function deriveEventMarket\(environment = process\.env\)/);
+  assert.match(server, /FOTOJI_MARKET/);
+  assert.match(server, /market: CONFIGURED_EVENT_MARKET/);
+  assert.match(server, /marketResolutionRequired: !EVENT_MARKETS\.has\(event\.data\.market\)/);
+  assert.doesNotMatch(server, /update\.market\s*=/);
+  assert.match(dashboard, /selectedEventMarket = eventPayload\.event\.market/);
+  assert.match(dashboard, /configuredGuestSiteUrl\(selectedEventMarket\)/);
+  assert.match(dashboard, /APP_CONFIG\.environment === 'staging'\) return 'https:\/\/fotoji-staging\.web\.app'/);
 });
 
 test('proposed rules deny client mutations and all guest server collections', () => {
