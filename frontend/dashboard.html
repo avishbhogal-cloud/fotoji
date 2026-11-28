@@ -1119,8 +1119,9 @@
         return window.location.origin;
       }
       if (APP_CONFIG.environment === 'staging') return 'https://fotoji-staging.web.app';
-      if (APP_CONFIG.environment === 'production' && market === 'za') return 'https://www.fotoji.co.za';
-      if (APP_CONFIG.environment === 'production' && market === 'in') return 'https://www.fotoji.in';
+      if (APP_CONFIG.environment === 'production' && APP_CONFIG.markets?.[market]?.publicDomain) {
+        return `https://${APP_CONFIG.markets[market].publicDomain}`;
+      }
       return configured;
     }
 

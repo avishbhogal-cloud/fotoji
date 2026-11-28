@@ -11,5 +11,9 @@ window.__APP_CONFIG__ = {
     storageBucket: 'staging-project.appspot.com',
     messagingSenderId: 'PUBLIC_SENDER_ID',
     appId: 'PUBLIC_APP_ID'
+  },
+  markets: {
+    za: { code: 'za', country: 'South Africa', currency: 'ZAR', currencySymbol: 'R', locale: 'en-ZA', timeZone: 'Africa/Johannesburg', publicDomain: 'www.fotoji.co.za', paymentGateway: 'payfast' },
+    in: { code: 'in', country: 'India', currency: 'INR', currencySymbol: '₹', locale: 'en-IN', timeZone: 'Asia/Kolkata', publicDomain: 'www.fotoji.in', paymentGateway: 'razorpay' }
   }
 };

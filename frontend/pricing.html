@@ -671,7 +671,7 @@
         <div class="price-card">
           <div class="price-badge">FREE</div>
           <div class="price-title">Starter</div>
-          <div class="price-amount">R0 <span>/ event</span></div>
+          <div class="price-amount" id="price-free">R0 <span>/ event</span></div>
           <div class="price-uploads">Up to 5 photos</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
@@ -685,7 +685,7 @@
         <!-- Personal -->
         <div class="price-card">
           <div class="price-title">Personal</div>
-          <div class="price-amount">R150 <span>/ event</span></div>
+          <div class="price-amount" id="price-personal">R150 <span>/ event</span></div>
           <div class="price-uploads">Up to 100 photos</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
@@ -700,7 +700,7 @@
         <div class="price-card popular">
           <div class="price-badge">MOST POPULAR</div>
           <div class="price-title">Event</div>
-          <div class="price-amount">R250 <span>/ event</span></div>
+          <div class="price-amount" id="price-event">R250 <span>/ event</span></div>
           <div class="price-uploads">Up to 200 photos</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
@@ -714,7 +714,7 @@
         <!-- Pro -->
         <div class="price-card">
           <div class="price-title">Pro</div>
-          <div class="price-amount">R500 <span>/ event</span></div>
+          <div class="price-amount" id="price-pro">R500 <span>/ event</span></div>
           <div class="price-uploads">Up to 500 photos</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
@@ -808,6 +808,14 @@
   <script>
     const BACKEND_URL = APP_CONFIG.apiBaseUrl;
     const firebaseConfig = APP_CONFIG.firebase;
+    const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
+    const marketConfig = APP_CONFIG.markets[currentMarket];
+    if (currentMarket === 'in') {
+      ['personal', 'event', 'pro'].forEach(plan => {
+        const node = document.getElementById(`price-${plan}`);
+        if (node) node.replaceChildren(document.createTextNode('Available soon'));
+      });
+    }
 
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
@@ -871,7 +879,8 @@
 
     function selectPlan(plan) {
       selectedPlan = plan;
-      const labels = { free: 'Free', personal: 'Personal – R150', event: 'Event – R250', pro: 'Pro – R500' };
+      const symbol = marketConfig?.currencySymbol || 'R';
+      const labels = { free: 'Free', personal: `Personal – ${currentMarket === 'in' ? 'Available soon' : symbol + '150'}`, event: `Event – ${currentMarket === 'in' ? 'Available soon' : symbol + '250'}`, pro: `Pro – ${currentMarket === 'in' ? 'Available soon' : symbol + '500'}` };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       renderAuthState();

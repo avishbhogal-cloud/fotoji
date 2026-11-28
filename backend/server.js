@@ -10,6 +10,7 @@ const { Readable } = require('stream');
 const archiver = require('archiver');
 const cloudinary = require('cloudinary').v2;
 const nodemailer = require('nodemailer');
+const { MARKET_CONFIG, marketForHost, resolveMarket, publicMarketConfig } = require('./market-config');
 
 // ==================== ENVIRONMENT CONFIGURATION ====================
 const APP_ENV = String(process.env.APP_ENV || process.env.NODE_ENV || 'local').trim().toLowerCase();
@@ -21,15 +22,14 @@ const CLOUDINARY_FOLDER_NAMESPACE = String(process.env.CLOUDINARY_FOLDER_NAMESPA
   .trim().replace(/^\/+|\/+$/g, '');
 const SMTP_FROM = String(process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
 const CONTACT_RECIPIENT = String(process.env.CONTACT_RECIPIENT || '').trim();
-const EVENT_MARKETS = new Set(['za', 'in']);
+const EVENT_MARKETS = new Set(Object.keys(MARKET_CONFIG));
 
-function deriveEventMarket(environment = process.env) {
+function deriveEventMarket(environment = process.env, host = '') {
   const explicit = String(environment.FOTOJI_MARKET || '').trim().toLowerCase();
   if (EVENT_MARKETS.has(explicit)) return explicit;
   try {
-    const host = new URL(String(environment.FRONTEND_PUBLIC_URL || '')).hostname.toLowerCase();
-    if (host === 'www.fotoji.in' || host === 'fotoji.in') return 'in';
-    if (host === 'www.fotoji.co.za' || host === 'fotoji.co.za') return 'za';
+    const configuredHost = host || new URL(String(environment.FRONTEND_PUBLIC_URL || '')).hostname;
+    return marketForHost(configuredHost);
   } catch {
     // Local/test environments may intentionally omit a public URL.
   }
@@ -41,6 +41,17 @@ const EVENT_IDENTITY_FIELDS = Object.freeze({
   market: CONFIGURED_EVENT_MARKET,
   environment: APP_ENV
 });
+
+function requestMarket(req) {
+  const configured = resolveMarket({ configured: process.env.FOTOJI_MARKET });
+  if (configured) return configured;
+  const origin = String(req.get('origin') || '').trim();
+  try {
+    const originMarket = marketForHost(new URL(origin).hostname);
+    if (originMarket) return originMarket;
+  } catch { /* ignore malformed optional browser metadata */ }
+  return CONFIGURED_EVENT_MARKET;
+}
 
 function validateEnvironment(environment = process.env) {
   const environmentName = String(environment.APP_ENV || environment.NODE_ENV || 'local').trim().toLowerCase();
@@ -85,6 +96,7 @@ const app = express();
 app.locals.validateEnvironment = validateEnvironment;
 app.locals.deriveEventMarket = deriveEventMarket;
 app.locals.eventIdentity = EVENT_IDENTITY_FIELDS;
+app.locals.marketConfig = MARKET_CONFIG;
 
 // ==================== CLOUDINARY INIT ====================
 cloudinary.config({
@@ -518,6 +530,12 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+app.get('/api/market-config', (req, res) => {
+  const market = requestMarket(req);
+  if (!market) return res.status(409).json({ error: 'Market could not be resolved safely' });
+  res.json({ market, config: publicMarketConfig(market) });
+});
+
 // ==================== OWNER EVENTS ====================
 app.get('/api/events', requireAuth, async (req, res) => {
   try {
@@ -603,7 +621,8 @@ app.post('/api/events', requireAuth, async (req, res) => {
         ownerId,
         name,
         status: 'active',
-        ...EVENT_IDENTITY_FIELDS,
+        market: requestMarket(req),
+        environment: APP_ENV,
         planId: entitlement.planId,
         photoQuota: entitlement.photoQuota,
         uploadCount: 0,
@@ -645,7 +664,8 @@ app.post('/api/events/free', requireAuth, registrationLimiter, async (req, res) 
       ownerId,
       name,
       status: 'active',
-      ...EVENT_IDENTITY_FIELDS,
+      market: requestMarket(req),
+      environment: APP_ENV,
       planId: 'free',
       photoQuota: PLAN_CATALOGUE.free.photoQuota,
       uploadCount: 0,
@@ -1544,7 +1564,8 @@ app.post('/api/payfast-notify', async (req, res) => {
           ownerId: firebaseUser.uid,
           name: checkout.eventName,
           status: 'active',
-          ...EVENT_IDENTITY_FIELDS,
+          market: requestMarket(req),
+          environment: APP_ENV,
           planId: checkout.planId,
           photoQuota: checkout.photoQuota,
           uploadCount: 0,
@@ -2056,7 +2077,8 @@ app.post('/api/admin/create-event', async (req, res) => {
       ownerId: userId,
       name: eventName || 'My Event',
       status: 'active',
-      ...EVENT_IDENTITY_FIELDS,
+      market: requestMarket(req),
+      environment: APP_ENV,
       planId: plan,
       photoQuota: plan === 'unlimited' ? 'unlimited' : getPhotoLimit(plan),
       uploadCount: 0,

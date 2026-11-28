@@ -11,6 +11,7 @@ const upload = fs.readFileSync(path.join(__dirname, '../../frontend/upload.html'
 const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
 const rules = fs.readFileSync(path.join(__dirname, '../../frontend/firestore.rules'), 'utf8');
 const migration = fs.readFileSync(path.join(__dirname, '../scripts/migrate-legacy-events.js'), 'utf8');
+const marketConfig = require('../market-config');
 
 test('multi-event routes authorize owners and bind event-scoped records', () => {
   assert.match(server, /app\.post\('\/api\/events', requireAuth/);
@@ -49,15 +50,28 @@ test('dashboard creates one initial invite and renders an allow-listed high-reso
 });
 
 test('event market identity is server-derived, immutable in owner edits, and retained by QR rendering', () => {
-  assert.match(server, /const EVENT_MARKETS = new Set\(\['za', 'in'\]\)/);
-  assert.match(server, /function deriveEventMarket\(environment = process\.env\)/);
+  assert.deepEqual(Object.keys(marketConfig.MARKET_CONFIG).sort(), ['in', 'za']);
+  assert.equal(marketConfig.marketForHost('www.fotoji.co.za'), 'za');
+  assert.equal(marketConfig.marketForHost('www.fotoji.in'), 'in');
+  assert.equal(marketConfig.marketForHost('attacker.example'), null);
+  assert.match(server, /const EVENT_MARKETS = new Set\(Object\.keys\(MARKET_CONFIG\)\)/);
+  assert.match(server, /function deriveEventMarket\(environment = process\.env, host = ''\)/);
   assert.match(server, /FOTOJI_MARKET/);
-  assert.match(server, /market: CONFIGURED_EVENT_MARKET/);
+  assert.match(server, /market: requestMarket\(req\)/);
   assert.match(server, /marketResolutionRequired: !EVENT_MARKETS\.has\(event\.data\.market\)/);
   assert.doesNotMatch(server, /update\.market\s*=/);
   assert.match(dashboard, /selectedEventMarket = eventPayload\.event\.market/);
   assert.match(dashboard, /configuredGuestSiteUrl\(selectedEventMarket\)/);
   assert.match(dashboard, /APP_CONFIG\.environment === 'staging'\) return 'https:\/\/fotoji-staging\.web\.app'/);
+});
+
+test('market configuration localizes currency and prevents staging indexing', () => {
+  assert.match(pricing, /currentMarket === 'in'/);
+  assert.match(pricing, /Available soon/);
+  const appConfig = fs.readFileSync(path.join(__dirname, '../../frontend/app-config.js'), 'utf8');
+  assert.match(appConfig, /noindex,nofollow/);
+  assert.match(appConfig, /www\.fotoji\.co\.za/);
+  assert.match(appConfig, /www\.fotoji\.in/);
 });
 
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {
