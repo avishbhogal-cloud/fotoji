@@ -12,6 +12,7 @@ const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.htm
 const rules = fs.readFileSync(path.join(__dirname, '../../frontend/firestore.rules'), 'utf8');
 const migration = fs.readFileSync(path.join(__dirname, '../scripts/migrate-legacy-events.js'), 'utf8');
 const marketConfig = require('../market-config');
+const partner = fs.readFileSync(path.join(__dirname, '../../frontend/partner.html'), 'utf8');
 
 test('multi-event routes authorize owners and bind event-scoped records', () => {
   assert.match(server, /app\.post\('\/api\/events', requireAuth/);
@@ -72,6 +73,25 @@ test('market configuration localizes currency and prevents staging indexing', ()
   assert.match(appConfig, /noindex,nofollow/);
   assert.match(appConfig, /www\.fotoji\.co\.za/);
   assert.match(appConfig, /www\.fotoji\.in/);
+});
+
+test('partner portal uses approved server entitlements and secure handover primitives', () => {
+  assert.match(server, /app\.post\('\/api\/partners\/apply', requireAuth/);
+  assert.match(server, /status !== 'approved'/);
+  assert.match(server, /partner_entitlements/);
+  assert.match(server, /event_handover_invites/);
+  assert.match(server, /hashInviteToken\(rawToken\)/);
+  assert.match(server, /usedAt/);
+  assert.match(server, /partner\.market/);
+  assert.match(partner, /api\/partners\/apply/);
+  assert.match(partner, /api\/partners\/events/);
+});
+
+test('India paid checkout is disabled server-side and Starter uses INR', () => {
+  assert.match(server, /Paid packages are not yet available in India/);
+  assert.match(pricing, /price-free/);
+  assert.match(pricing, /₹0/);
+  assert.match(pricing, /aria-disabled/);
 });
 
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {

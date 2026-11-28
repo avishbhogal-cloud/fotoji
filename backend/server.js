@@ -194,6 +194,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const PAYMENT_ID_PATTERN = /^[A-Za-z0-9@._+-]{1,200}$/;
 const INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const PHONE_PATTERNS = Object.freeze({ za: /^\+27\d{9}$/, in: /^\+91\d{10}$/ });
 const ALLOWED_UPLOAD_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -230,6 +231,17 @@ function normalizePlan(value, allowedPlans) {
   if (typeof value !== 'string') return null;
   const plan = value.trim().toLowerCase();
   return allowedPlans.has(plan) ? plan : null;
+}
+
+function normalizeMarket(value) {
+  const market = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return EVENT_MARKETS.has(market) ? market : null;
+}
+
+function normalizePhone(value, market) {
+  if (typeof value !== 'string') return null;
+  const phone = value.replace(/[\s()-]/g, '');
+  return PHONE_PATTERNS[market]?.test(phone) ? phone : null;
 }
 
 function normalizeDocumentId(value) {
@@ -1421,6 +1433,9 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
   if (!email || !planId || eventName === null) {
     return res.status(400).json({ error: 'Invalid checkout details' });
   }
+  if (requestMarket(req) === 'in') {
+    return res.status(409).json({ error: 'Paid packages are not yet available in India' });
+  }
 
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
@@ -1698,6 +1713,124 @@ app.get('/api/check-payment/:paymentId', paymentStatusLimiter, requireAuth, asyn
 // All administrative APIs require both a valid Firebase ID token and a
 // server-side administrator check against the authenticated user's record.
 app.use('/api/admin', requireAuth, requireAdmin);
+
+// ==================== RESELLER PORTAL ====================
+async function getPartner(uid) {
+  const snapshot = await db.collection('partners').doc(uid).get();
+  return snapshot.exists ? snapshot.data() : null;
+}
+
+function requireApprovedPartner(req, res, next) {
+  getPartner(req.user.uid).then(partner => {
+    if (!partner || partner.status !== 'approved') return res.status(403).json({ error: 'Approved partner account required' });
+    req.partner = partner;
+    next();
+  }).catch(error => { console.error('Partner authorization error:', error.message); sendInternalError(res, 'Unable to verify partner access'); });
+}
+
+app.post('/api/partners/apply', requireAuth, async (req, res) => {
+  const market = normalizeMarket(req.body.market) || requestMarket(req);
+  const businessName = normalizeText(req.body.businessName, 160, { required: true });
+  const contactName = normalizeText(req.body.contactName, 120, { required: true });
+  const email = normalizeEmail(req.body.email) || normalizeEmail(req.user.email);
+  const phone = normalizePhone(req.body.phone, market);
+  const category = normalizeText(req.body.category, 80, { required: true });
+  const website = normalizeText(req.body.website, 300);
+  const social = normalizeText(req.body.social, 300);
+  const address = normalizeText(req.body.address, 300);
+  if (!market || !businessName || !contactName || !email || !phone || !category || req.body.acceptTerms !== true) {
+    return res.status(400).json({ error: 'Valid partner details, market-specific phone and accepted terms are required' });
+  }
+  try {
+    const ref = db.collection('partners').doc(req.user.uid);
+    const existing = await ref.get();
+    if (existing.exists && existing.data().status === 'approved') return res.status(409).json({ error: 'Partner account is already approved' });
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    await ref.set({ businessName, contactName, email, phone, market, category, website, social, address, status: 'pending', termsAcceptedAt: now, updatedAt: now, ...(existing.exists ? {} : { createdAt: now }) }, { merge: true });
+    res.status(existing.exists ? 200 : 201).json({ status: 'pending' });
+  } catch (error) { console.error('Partner application error:', error.message); sendInternalError(res, 'Unable to submit partner application'); }
+});
+
+app.get('/api/partners/me', requireAuth, async (req, res) => {
+  try {
+    const partner = await getPartner(req.user.uid);
+    res.json({ partner: partner ? { ...partner, uid: req.user.uid } : null });
+  } catch (error) { console.error('Partner profile error:', error.message); sendInternalError(res, 'Unable to load partner profile'); }
+});
+
+app.get('/api/partners/events', requireAuth, requireApprovedPartner, async (req, res) => {
+  try {
+    const snapshot = await db.collection('events').where('resellerId', '==', req.user.uid).get();
+    res.json({ events: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) { console.error('Partner events error:', error.message); sendInternalError(res, 'Unable to load partner events'); }
+});
+
+app.post('/api/partners/events', requireAuth, requireApprovedPartner, async (req, res) => {
+  const market = normalizeMarket(req.body.market) || req.partner.market;
+  const name = normalizeText(req.body.name, 120, { required: true });
+  const customerName = normalizeText(req.body.customerName, 120, { required: true });
+  const customerEmail = normalizeEmail(req.body.customerEmail);
+  const eventType = normalizeText(req.body.eventType, 80, { required: true });
+  const eventDate = normalizeText(req.body.eventDate, 10);
+  const entitlementId = normalizePaymentId(req.body.entitlementId);
+  if (!name || !customerName || !customerEmail || !eventType || !eventDate || !market || !entitlementId || market !== req.partner.market) return res.status(400).json({ error: 'Valid customer, event, market and partner entitlement are required' });
+  try {
+    const eventRef = db.collection('events').doc(crypto.randomBytes(18).toString('base64url'));
+    const entitlementRef = db.collection('partner_entitlements').doc(entitlementId);
+    const now = new Date();
+    let event;
+    await db.runTransaction(async transaction => {
+      const entitlement = await transaction.get(entitlementRef);
+      if (!entitlement.exists || entitlement.data().partnerId !== req.user.uid || entitlement.data().market !== market || entitlement.data().status !== 'available') { const e = new Error('Partner entitlement unavailable'); e.statusCode = 409; throw e; }
+      const planId = canonicalPlanId(entitlement.data().planId);
+      if (!planId) { const e = new Error('Partner package unavailable'); e.statusCode = 409; throw e; }
+      const expiresAt = new Date(now.getTime() + PLAN_CATALOGUE[planId].activeDays * 86400000);
+      event = { ownerId: req.user.uid, resellerId: req.user.uid, customerName, customerEmail, eventType, eventDate, name, status: 'active', market, environment: APP_ENV, planId, photoQuota: PLAN_CATALOGUE[planId].photoQuota, uploadCount: 0, pendingUploadCount: 0, entitlementId, createdAt: admin.firestore.Timestamp.fromDate(now), updatedAt: admin.firestore.Timestamp.fromDate(now), expiresAt: admin.firestore.Timestamp.fromDate(expiresAt) };
+      transaction.create(eventRef, event); transaction.update(entitlementRef, { status: 'consumed', eventId: eventRef.id, consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    res.status(201).json({ event: { id: eventRef.id, ...event } });
+  } catch (error) { console.error('Partner event creation error:', error.message); res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to create partner event' }); }
+});
+
+app.post('/api/partners/events/:eventId/handover', requireAuth, requireApprovedPartner, async (req, res) => {
+  const eventId = normalizeDocumentId(req.params.eventId);
+  if (!eventId) return res.status(400).json({ error: 'Valid event ID required' });
+  try {
+    const ref = db.collection('events').doc(eventId); const snapshot = await ref.get();
+    if (!snapshot.exists || snapshot.data().resellerId !== req.user.uid || snapshot.data().ownerId !== req.user.uid) return res.status(404).json({ error: 'Event not found' });
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    await db.collection('event_handover_invites').doc(hashInviteToken(rawToken)).set({ eventId, resellerId: req.user.uid, customerEmail: normalizeEmail(snapshot.data().customerEmail), expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 86400000)), usedAt: null, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    res.json({ expiresInDays: 7, claimToken: rawToken });
+  } catch (error) { console.error('Handover creation error:', error.message); sendInternalError(res, 'Unable to create handover invitation'); }
+});
+
+app.post('/api/events/claim', requireAuth, async (req, res) => {
+  const token = String(req.body.token || '');
+  if (!INVITE_TOKEN_PATTERN.test(token)) return res.status(400).json({ error: 'Valid claim token required' });
+  try {
+    const ref = db.collection('event_handover_invites').doc(hashInviteToken(token)); const invite = await ref.get();
+    if (!invite.exists || invite.data().usedAt || (toDate(invite.data().expiresAt) || new Date(0)) <= new Date()) return res.status(409).json({ error: 'Claim invitation is invalid or expired' });
+    if (normalizeEmail(req.user.email) !== normalizeEmail(invite.data().customerEmail)) return res.status(403).json({ error: 'Claim invitation belongs to another account' });
+    const eventRef = db.collection('events').doc(invite.data().eventId); const event = await eventRef.get();
+    if (!event.exists || event.data().ownerId !== invite.data().resellerId) return res.status(409).json({ error: 'Event is no longer claimable' });
+    await db.runTransaction(async transaction => { transaction.update(eventRef, { ownerId: req.user.uid, customerClaimedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.update(ref, { usedAt: admin.firestore.FieldValue.serverTimestamp(), claimedBy: req.user.uid }); });
+    res.json({ eventId: event.id });
+  } catch (error) { console.error('Event claim error:', error.message); sendInternalError(res, 'Unable to claim event'); }
+});
+
+app.get('/api/admin/partners', async (req, res) => {
+  try {
+    const snapshot = await db.collection('partners').get();
+    res.json({ partners: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) { console.error('Admin partner list error:', error.message); sendInternalError(res, 'Unable to load partner applications'); }
+});
+
+app.patch('/api/admin/partners/:partnerId', async (req, res) => {
+  const status = ['pending', 'approved', 'suspended', 'rejected'].includes(req.body.status) ? req.body.status : null;
+  if (!status) return res.status(400).json({ error: 'Invalid partner status' });
+  try { await db.collection('partners').doc(normalizeDocumentId(req.params.partnerId)).update({ status, reviewedBy: req.user.uid, reviewedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); res.json({ status }); }
+  catch (error) { console.error('Admin partner update error:', error.message); sendInternalError(res, 'Unable to update partner status'); }
+});
 
 // ==================== ADMIN: GET ALL USERS ====================
 app.get('/api/admin/users', async (req, res) => {

@@ -693,7 +693,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('personal')">Choose Plan</a>
+          <a href="#auth-section" id="buy-personal" class="price-cta" onclick="selectPlan('personal')">Choose Plan</a>
         </div>
 
         <!-- Event -->
@@ -708,7 +708,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('event')">Choose Plan</a>
+          <a href="#auth-section" id="buy-event" class="price-cta" onclick="selectPlan('event')">Choose Plan</a>
         </div>
 
         <!-- Pro -->
@@ -722,7 +722,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" class="price-cta" onclick="selectPlan('pro')">Choose Plan</a>
+          <a href="#auth-section" id="buy-pro" class="price-cta" onclick="selectPlan('pro')">Choose Plan</a>
         </div>
 
       </div>
@@ -811,9 +811,12 @@
     const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
     const marketConfig = APP_CONFIG.markets[currentMarket];
     if (currentMarket === 'in') {
+      document.getElementById('price-free').firstChild.textContent = '₹0 ';
       ['personal', 'event', 'pro'].forEach(plan => {
         const node = document.getElementById(`price-${plan}`);
         if (node) node.replaceChildren(document.createTextNode('Available soon'));
+        const button = document.getElementById(`buy-${plan}`);
+        if (button) { button.textContent = 'Coming soon'; button.removeAttribute('href'); button.setAttribute('aria-disabled', 'true'); button.onclick = event => event.preventDefault(); }
       });
     }
 
