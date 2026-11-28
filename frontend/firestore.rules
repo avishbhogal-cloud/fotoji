@@ -28,6 +28,11 @@ service cloud.firestore {
     match /checkouts/{id} { allow read, write: if false; }
     match /payments/{id} { allow read, write: if false; }
     match /pending_payments/{id} { allow read, write: if false; }
+    match /partners/{uid} { allow read, write: if false; }
+    match /partner_pricing/{id} { allow read, write: if false; }
+    match /partner_entitlements/{id} { allow read, write: if false; }
+    match /event_handover_invites/{id} { allow read, write: if false; }
+    match /event_audit/{id} { allow read, write: if false; }
 
     match /{document=**} { allow read, write: if false; }
   }

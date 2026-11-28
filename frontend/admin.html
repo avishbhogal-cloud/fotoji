@@ -1135,6 +1135,10 @@
     </div>
 
     <div class="page-content">
+      <section class="content-card" style="margin-bottom:1.5rem">
+        <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
+      </section>
 
       <!-- Stats -->
       <div class="stats-row">
@@ -1446,7 +1450,7 @@
 
   // ===== LOAD DATA =====
   async function loadAll() {
-    await Promise.all([loadUsers(), loadEvents(), loadUploads(), loadPayments()]);
+    await Promise.all([loadUsers(), loadEvents(), loadUploads(), loadPayments(), loadPartners()]);
     updateStats();
     renderCharts();
   }
@@ -1909,6 +1913,24 @@
       msg.textContent = 'Error: ' + e.message;
       msg.className = 'modal-msg error';
     }
+  }
+
+  async function loadPartners() {
+    const body = document.getElementById('partnerRows');
+    try {
+      const payload = await adminData('/api/admin/partners');
+      body.replaceChildren(...(payload.partners || []).map(partner => {
+        const row = document.createElement('tr');
+        const safe = value => String(value || '');
+        row.innerHTML = `<td>${escapeHtml(safe(partner.businessName))}</td><td>${escapeHtml(safe(partner.market).toUpperCase())}</td><td>${escapeHtml(safe(partner.email))}</td><td>${escapeHtml(safe(partner.status))}</td><td>${['approved','suspended','rejected'].map(status => `<button class="action-btn" onclick="setPartnerStatus('${escapeHtml(partner.id)}','${status}')">${status}</button>`).join(' ')}</td>`;
+        return row;
+      }));
+    } catch (error) { body.innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`; }
+  }
+
+  async function setPartnerStatus(id, status) {
+    const response = await fetch(`${BACKEND}/api/admin/partners/${encodeURIComponent(id)}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ status }) });
+    const data = await response.json(); if (!response.ok) return alert(data.error || 'Unable to update partner'); loadPartners();
   }
 
   // Close modal on overlay click

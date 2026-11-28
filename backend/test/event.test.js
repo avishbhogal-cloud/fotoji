@@ -8,11 +8,12 @@ const server = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
 const dashboard = fs.readFileSync(path.join(__dirname, '../../frontend/dashboard.html'), 'utf8');
 const pricing = fs.readFileSync(path.join(__dirname, '../../frontend/pricing.html'), 'utf8');
 const upload = fs.readFileSync(path.join(__dirname, '../../frontend/upload.html'), 'utf8');
-const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
 const rules = fs.readFileSync(path.join(__dirname, '../../frontend/firestore.rules'), 'utf8');
 const migration = fs.readFileSync(path.join(__dirname, '../scripts/migrate-legacy-events.js'), 'utf8');
 const marketConfig = require('../market-config');
 const partner = fs.readFileSync(path.join(__dirname, '../../frontend/partner.html'), 'utf8');
+const claimPage = fs.readFileSync(path.join(__dirname, '../../frontend/claim-event.html'), 'utf8');
+const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
 
 test('multi-event routes authorize owners and bind event-scoped records', () => {
   assert.match(server, /app\.post\('\/api\/events', requireAuth/);
@@ -92,6 +93,18 @@ test('India paid checkout is disabled server-side and Starter uses INR', () => {
   assert.match(pricing, /price-free/);
   assert.match(pricing, /₹0/);
   assert.match(pricing, /aria-disabled/);
+});
+
+test('handover privacy, pricing controls and admin partner UI are server-controlled', () => {
+  assert.match(server, /resellerGalleryAccess/);
+  assert.match(server, /event_audit/);
+  assert.match(server, /partnerInviteLimiter/);
+  assert.match(server, /calculateWholesalePrice/);
+  assert.match(server, /partner-pricing/);
+  assert.match(claimPage, /api\/events\/claim/);
+  assert.match(adminPage, /api\/admin\/partners/);
+  assert.match(rules, /match \/partners\/\{uid\} \{ allow read, write: if false; \}/);
+  assert.match(rules, /match \/event_handover_invites/);
 });
 
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {

@@ -165,6 +165,7 @@ const downloadLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many archive requests. Please try again later.' }
 });
+const partnerInviteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many invitation attempts. Please try again later.' } });
 
 // ==================== HELPERS ====================
 const PLAN_CATALOGUE = Object.freeze({
@@ -190,6 +191,20 @@ const PUBLIC_PLANS = new Set(['free']);
 const PAID_PLANS = new Set(['personal', '50', 'event', '150', 'pro', '500']);
 const CANONICAL_PAID_PLANS = new Set(['personal', 'event', 'pro']);
 const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
+const WHOLESALE_COLLECTION = 'partner_pricing';
+
+function calculateWholesalePrice({ market, planId, partner, at = new Date(), quantity = 1 }) {
+  const config = partner || {};
+  const base = config.retailPriceCents;
+  if (!Number.isInteger(base) || base < 0 || !EVENT_MARKETS.has(market) || canonicalPlanId(planId) !== planId) return null;
+  const effective = toDate(config.effectiveFrom);
+  if (effective && effective > at) return null;
+  const override = config.overrides?.[market]?.[planId];
+  const price = Number.isInteger(override) && override >= 0 ? override : base;
+  const tiers = Array.isArray(config.volumeTiers) ? config.volumeTiers : [];
+  const tier = tiers.filter(item => Number.isInteger(item.minimum) && item.minimum > 0 && item.minimum <= quantity && Number.isInteger(item.priceCents) && item.priceCents >= 0).sort((a, b) => b.minimum - a.minimum)[0];
+  return tier ? tier.priceCents : price;
+}
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const PAYMENT_ID_PATTERN = /^[A-Za-z0-9@._+-]{1,200}$/;
@@ -1804,6 +1819,37 @@ app.post('/api/partners/events/:eventId/handover', requireAuth, requireApprovedP
   } catch (error) { console.error('Handover creation error:', error.message); sendInternalError(res, 'Unable to create handover invitation'); }
 });
 
+app.post('/api/partners/events/:eventId/handover/resend', requireAuth, requireApprovedPartner, partnerInviteLimiter, async (req, res) => {
+  const eventId = normalizeDocumentId(req.params.eventId);
+  try {
+    const event = await db.collection('events').doc(eventId).get();
+    if (!event.exists || event.data().resellerId !== req.user.uid || event.data().ownerId !== req.user.uid) return res.status(404).json({ error: 'Event not found' });
+    const token = crypto.randomBytes(32).toString('base64url');
+    const invite = { eventId, resellerId: req.user.uid, customerEmail: normalizeEmail(event.data().customerEmail), expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 86400000)), usedAt: null, createdAt: admin.firestore.FieldValue.serverTimestamp() };
+    await db.collection('event_handover_invites').doc(hashInviteToken(token)).set(invite);
+    const link = `${FRONTEND_PUBLIC_URL}/claim-event.html?token=${encodeURIComponent(token)}`;
+    let delivered = false;
+    if (SMTP_FROM && CONTACT_RECIPIENT) { await sendEmail(invite.customerEmail, 'Claim your Fotoji event', `<p>Your event is ready to claim.</p><p><a href="${escapeHtml(link)}">Claim event</a></p>`); delivered = true; }
+    res.json({ delivered, expiresInDays: 7, manualLink: delivered ? undefined : link });
+  } catch (error) { console.error('Handover resend error:', error.message); sendInternalError(res, 'Unable to resend invitation'); }
+});
+
+app.post('/api/partners/events/:eventId/access', requireAuth, async (req, res) => {
+  const eventId = normalizeDocumentId(req.params.eventId); const grant = req.body.grant === true;
+  try {
+    const eventRef = db.collection('events').doc(eventId); const event = await eventRef.get();
+    if (!event.exists || event.data().ownerId !== req.user.uid || !event.data().resellerId) return res.status(403).json({ error: 'Event owner access required' });
+    await eventRef.update({ resellerGalleryAccess: grant, resellerGalleryAccessUpdatedAt: admin.firestore.FieldValue.serverTimestamp(), resellerGalleryAccessUpdatedBy: req.user.uid });
+    await db.collection('event_audit').add({ eventId, action: grant ? 'reseller_access_granted' : 'reseller_access_revoked', actorId: req.user.uid, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    res.json({ resellerGalleryAccess: grant });
+  } catch (error) { console.error('Partner access update error:', error.message); sendInternalError(res, 'Unable to update partner access'); }
+});
+
+app.get('/api/partners/pricing', requireAuth, requireApprovedPartner, async (req, res) => {
+  try { const snapshot = await db.collection(WHOLESALE_COLLECTION).where('market', '==', req.partner.market).where('enabled', '==', true).get(); res.json({ market: req.partner.market, packages: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data(), calculatedPriceCents: calculateWholesalePrice(doc.data()) })) }); }
+  catch (error) { console.error('Partner pricing error:', error.message); sendInternalError(res, 'Unable to load partner pricing'); }
+});
+
 app.post('/api/events/claim', requireAuth, async (req, res) => {
   const token = String(req.body.token || '');
   if (!INVITE_TOKEN_PATTERN.test(token)) return res.status(400).json({ error: 'Valid claim token required' });
@@ -1830,6 +1876,15 @@ app.patch('/api/admin/partners/:partnerId', async (req, res) => {
   if (!status) return res.status(400).json({ error: 'Invalid partner status' });
   try { await db.collection('partners').doc(normalizeDocumentId(req.params.partnerId)).update({ status, reviewedBy: req.user.uid, reviewedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); res.json({ status }); }
   catch (error) { console.error('Admin partner update error:', error.message); sendInternalError(res, 'Unable to update partner status'); }
+});
+
+app.post('/api/admin/partner-pricing', async (req, res) => {
+  const market = normalizeMarket(req.body.market); const planId = canonicalPlanId(req.body.planId); const retailPriceCents = Number(req.body.retailPriceCents);
+  if (!market || !planId || !Number.isInteger(retailPriceCents) || retailPriceCents < 0) return res.status(400).json({ error: 'Valid market, package and non-negative integer price required' });
+  const volumeTiers = Array.isArray(req.body.volumeTiers) ? req.body.volumeTiers.filter(t => Number.isInteger(t.minimum) && t.minimum > 0 && Number.isInteger(t.priceCents) && t.priceCents >= 0).sort((a, b) => a.minimum - b.minimum) : [];
+  if (volumeTiers.some((tier, index) => index && tier.priceCents > volumeTiers[index - 1].priceCents)) return res.status(400).json({ error: 'Volume prices must not increase by tier' });
+  try { const ref = db.collection(WHOLESALE_COLLECTION).doc(`${market}_${planId}`); await ref.set({ market, planId, retailPriceCents, volumeTiers, overrides: req.body.overrides && typeof req.body.overrides === 'object' ? req.body.overrides : {}, enabled: req.body.enabled === true, effectiveFrom: req.body.effectiveFrom ? admin.firestore.Timestamp.fromDate(new Date(req.body.effectiveFrom)) : admin.firestore.FieldValue.serverTimestamp(), updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); res.json({ id: ref.id, enabled: req.body.enabled === true }); }
+  catch (error) { console.error('Partner pricing update error:', error.message); sendInternalError(res, 'Unable to save partner pricing'); }
 });
 
 // ==================== ADMIN: GET ALL USERS ====================

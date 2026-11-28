@@ -1,4 +1,7 @@
 {
-  "indexes": [],
+  "indexes": [
+    { "collectionGroup": "events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "resellerId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }] },
+    { "collectionGroup": "partner_pricing", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "market", "order": "ASCENDING" }, { "fieldPath": "enabled", "order": "ASCENDING" }] }
+  ],
   "fieldOverrides": []
 }
