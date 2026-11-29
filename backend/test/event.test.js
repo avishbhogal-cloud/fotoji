@@ -107,6 +107,17 @@ test('handover privacy, pricing controls and admin partner UI are server-control
   assert.match(rules, /match \/event_handover_invites/);
 });
 
+test('Build 04C partner branding, filtering and terms controls are present', () => {
+  assert.match(server, /logo-signature/);
+  assert.match(server, /CLOUDINARY_FOLDER_NAMESPACE}\/partners/);
+  assert.match(server, /partners\/terms\/accept/);
+  assert.match(server, /PARTNER_TERMS_VERSION/);
+  assert.match(partner, /eventSearch/);
+  assert.match(partner, /eventFilter/);
+  assert.match(partner, /logoUpload/);
+  assert.match(partner, /api\.cloudinary\.com/);
+});
+
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {
   assert.match(dashboard, /id="downloadQrBtn"[^>]*disabled/);
   assert.match(dashboard, /id="copyLinkBtn"[^>]*disabled/);

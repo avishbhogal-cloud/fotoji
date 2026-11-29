@@ -192,6 +192,7 @@ const PAID_PLANS = new Set(['personal', '50', 'event', '150', 'pro', '500']);
 const CANONICAL_PAID_PLANS = new Set(['personal', 'event', 'pro']);
 const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
 const WHOLESALE_COLLECTION = 'partner_pricing';
+const PARTNER_TERMS_VERSION = 'draft-2026-11-29';
 
 function calculateWholesalePrice({ market, planId, partner, at = new Date(), quantity = 1 }) {
   const config = partner || {};
@@ -1761,7 +1762,7 @@ app.post('/api/partners/apply', requireAuth, async (req, res) => {
     const existing = await ref.get();
     if (existing.exists && existing.data().status === 'approved') return res.status(409).json({ error: 'Partner account is already approved' });
     const now = admin.firestore.FieldValue.serverTimestamp();
-    await ref.set({ businessName, contactName, email, phone, market, category, website, social, address, status: 'pending', termsAcceptedAt: now, updatedAt: now, ...(existing.exists ? {} : { createdAt: now }) }, { merge: true });
+    await ref.set({ businessName, contactName, email, phone, market, category, website, social, address, status: 'pending', termsAcceptedAt: now, termsVersion: PARTNER_TERMS_VERSION, updatedAt: now, ...(existing.exists ? {} : { createdAt: now }) }, { merge: true });
     res.status(existing.exists ? 200 : 201).json({ status: 'pending' });
   } catch (error) { console.error('Partner application error:', error.message); sendInternalError(res, 'Unable to submit partner application'); }
 });
@@ -1773,11 +1774,42 @@ app.get('/api/partners/me', requireAuth, async (req, res) => {
   } catch (error) { console.error('Partner profile error:', error.message); sendInternalError(res, 'Unable to load partner profile'); }
 });
 
+app.post('/api/partners/terms/accept', requireAuth, async (req, res) => {
+  if (req.body.version !== PARTNER_TERMS_VERSION) return res.status(400).json({ error: 'Current partner terms version is required' });
+  try { await db.collection('partners').doc(req.user.uid).update({ termsVersion: PARTNER_TERMS_VERSION, termsAcceptedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); res.json({ version: PARTNER_TERMS_VERSION }); }
+  catch (error) { console.error('Partner terms error:', error.message); sendInternalError(res, 'Unable to record terms acceptance'); }
+});
+
+app.get('/api/partners/terms', (req, res) => res.json({ version: PARTNER_TERMS_VERSION, status: 'DRAFT — pending legal approval', text: 'Partner terms are pending final legal approval.' }));
+
+app.post('/api/partners/logo-signature', requireAuth, requireApprovedPartner, async (req, res) => {
+  const mime = String(req.body.mimeType || '').toLowerCase();
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) return res.status(400).json({ error: 'Only PNG, JPEG or WebP logos are supported' });
+  const timestamp = Math.floor(Date.now() / 1000); const publicId = `partner-logo-${req.user.uid}`; const folder = `${CLOUDINARY_FOLDER_NAMESPACE}/partners/${req.user.uid}`;
+  const signature = cloudinary.utils.api_sign_request({ folder, public_id: publicId, timestamp }, process.env.CLOUDINARY_API_SECRET);
+  res.json({ timestamp, folder, public_id: publicId, signature, cloud_name: process.env.CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY });
+});
+
+app.patch('/api/partners/logo', requireAuth, requireApprovedPartner, async (req, res) => {
+  const logoUrl = normalizeText(req.body.logoUrl, 1000);
+  const prefix = `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/`;
+  if (logoUrl && !logoUrl.startsWith(prefix) || logoUrl && !logoUrl.includes(`/${CLOUDINARY_FOLDER_NAMESPACE}/partners/${req.user.uid}/`)) return res.status(400).json({ error: 'Logo must be stored in the FOTOJI partner namespace' });
+  try { await db.collection('partners').doc(req.user.uid).update({ logoUrl: logoUrl || null, updatedAt: admin.firestore.FieldValue.serverTimestamp() }); res.json({ logoUrl: logoUrl || null }); }
+  catch (error) { console.error('Partner logo update error:', error.message); sendInternalError(res, 'Unable to update partner logo'); }
+});
+
 app.get('/api/partners/events', requireAuth, requireApprovedPartner, async (req, res) => {
   try {
     const snapshot = await db.collection('events').where('resellerId', '==', req.user.uid).get();
     res.json({ events: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
   } catch (error) { console.error('Partner events error:', error.message); sendInternalError(res, 'Unable to load partner events'); }
+});
+
+app.get('/api/partners/events/:eventId/qr', requireAuth, requireApprovedPartner, async (req, res) => {
+  const eventId = normalizeDocumentId(req.params.eventId);
+  const token = normalizeInviteToken(req.query.token);
+  try { const event = await db.collection('events').doc(eventId).get(); if (!event.exists || event.data().resellerId !== req.user.uid) return res.status(404).json({ error: 'Event not found' }); const invite = token ? await db.collection('guest_upload_invites').doc(hashInviteToken(token)).get() : null; if (!invite?.exists || invite.data().ownerId !== req.user.uid || invite.data().eventId !== eventId || !activeInviteData(invite)) return res.status(409).json({ error: 'Create or rotate an active guest invite first' }); const partner = await getPartner(req.user.uid); res.json({ eventId, guestPath: `/upload.html?invite=${encodeURIComponent(token)}`, branding: { businessName: partner.businessName, logoUrl: partner.logoUrl || null } }); }
+  catch (error) { console.error('Partner QR error:', error.message); sendInternalError(res, 'Unable to load event QR'); }
 });
 
 app.post('/api/partners/events', requireAuth, requireApprovedPartner, async (req, res) => {
