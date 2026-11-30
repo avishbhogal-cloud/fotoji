@@ -130,6 +130,15 @@ test('gift registry is event-scoped, market-aware and transactionally reserved',
   assert.match(rules, /match \/gift_registries/);
 });
 
+test('Build 06 reservation lifecycle and contribution boundaries are fail-closed', () => {
+  assert.match(server, /guest-registry\/reservations/);
+  assert.match(server, /process-registry-reservations/);
+  assert.match(server, /CONTRIBUTION_STATES/);
+  assert.match(server, /Contributions are not enabled/);
+  assert.match(server, /Provider webhook verification is not configured/);
+  assert.match(server, /contributions\/status/);
+});
+
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {
   assert.match(dashboard, /id="downloadQrBtn"[^>]*disabled/);
   assert.match(dashboard, /id="copyLinkBtn"[^>]*disabled/);
