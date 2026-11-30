@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Upload Your Photos - Fotoji</title>
-  <link rel="stylesheet" href="design-system.css" />
+  <link rel="stylesheet" href="design-system.css?v=2" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -13,7 +13,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     :root {
-      --red: #7c3aed;
+      --red:#64658f;
       --navy: #111827;
       --green: #10b981;
     }
@@ -62,7 +62,7 @@
     }
 
     #dropZone {
-      border: 3px dashed #7c3aed;
+      border: 3px dashed var(--fotoji-violet);
       border-radius: 20px;
       padding: 50px 20px;
       text-align: center;
@@ -915,7 +915,7 @@
           overlay.replaceChildren();
           const errorIcon = document.createElement('i');
           errorIcon.className = 'fas fa-times-circle';
-          errorIcon.style.cssText = 'font-size:1.8rem;color:#7c3aed';
+          errorIcon.style.cssText = 'font-size:1.8rem;color:var(--fotoji-violet)';
           const errorText = document.createElement('span');
           errorText.style.cssText = 'font-size:0.7rem;margin-top:4px';
           errorText.textContent = err.message || 'Upload failed';
