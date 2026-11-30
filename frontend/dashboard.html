@@ -708,7 +708,7 @@
       <h2 style="margin-bottom:.5rem">Your Events</h2>
       <p style="color:var(--gray);margin-bottom:1rem">Choose an event to manage its uploads, invite and gallery.</p>
       <div id="eventList" style="display:grid;gap:.8rem"></div>
-      <p style="margin-top:1rem"><a href="pricing.html#auth-section" class="save-event-btn" style="display:inline-block;text-decoration:none">Create another event</a></p>
+      <p style="margin-top:1rem"><a href="pricing.html#auth-section" class="save-event-btn" style="display:inline-block;text-decoration:none">Create another event</a> <a id="registryManageLink" href="registry-manage.html" class="save-event-btn" style="display:inline-block;text-decoration:none">Gift registry</a> <a id="resellerAccessLink" href="reseller-access.html" class="save-event-btn" style="display:inline-block;text-decoration:none">Reseller access</a></p>
     </div>
 
     <div id="eventManagement">
@@ -848,6 +848,8 @@
     let activeInviteToken = null;
     let selectedEventMarket = null;
     let selectedEventId = safeDocumentId(new URLSearchParams(window.location.search).get('event'));
+    document.getElementById('registryManageLink')?.setAttribute('href', `registry-manage.html?event=${encodeURIComponent(selectedEventId)}`);
+    document.getElementById('resellerAccessLink')?.setAttribute('href', `reseller-access.html?event=${encodeURIComponent(selectedEventId)}`);
     let stopUserListener = null;
     let stopUploadsListener = null;
 

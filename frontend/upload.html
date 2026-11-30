@@ -523,6 +523,7 @@
 
     <!-- Upload Section -->
     <div id="uploadSection" style="display:none">
+      <p><a id="guestRegistryLink" class="browse-btn" href="#" hidden>View gift registry</a></p>
       <div class="user-info">
         <span class="email" id="userEmail"></span>
         <button class="logout-btn" id="logoutBtn" onclick="doLogout()">Logout</button>
@@ -654,6 +655,8 @@
         document.getElementById('eventNameDisplay').textContent = data.eventName || 'My Event';
         document.getElementById('userEmail').textContent = 'Guest upload access';
         document.getElementById('logoutBtn').style.display = 'none';
+        const registryLink = document.getElementById('guestRegistryLink');
+        if (registryLink) { const registryResponse = await fetch(`${BACKEND}/api/guest-registry`, { headers: { 'X-Guest-Token': inviteToken } }); if (registryResponse.ok) { registryLink.hidden = false; registryLink.href = `registry.html?invite=${encodeURIComponent(inviteToken)}`; } }
         updateQuotaBar(data.uploadsUsed, data.photosLimit);
         if (consentCheckbox) consentCheckbox.checked = false;
         toggleUploadButton();
