@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://www.fotoji.co.za/sitemap.xml
+Sitemap: https://www.fotoji.in/sitemap.xml

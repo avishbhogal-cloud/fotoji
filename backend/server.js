@@ -624,7 +624,13 @@ app.get('/api/registries/:eventId/reservations', requireAuth, async (req, res) =
 
 app.post('/api/admin/registries/:eventId/moderation', async (req, res) => { const status = ['open', 'suspended', 'closed'].includes(req.body.status) ? req.body.status : null; if (!status) return res.status(400).json({ error: 'Invalid registry status' }); try { await db.collection('gift_registries').doc(normalizeDocumentId(req.params.eventId)).set({ status, enabled: status === 'open', moderatedBy: req.user.uid, moderatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); res.json({ status }); } catch (error) { console.error('Registry moderation error:', error.message); sendInternalError(res, 'Unable to moderate registry'); } });
 
-app.get('/api/admin/contributions/status', async (req, res) => { res.json({ za: { provider: 'payfast', configured: Boolean(process.env.PAYFAST_MERCHANT_ID), enabled: false }, in: { provider: 'razorpay', configured: false, enabled: false } }); });
+app.get('/api/admin/contributions/status', async (req, res) => {
+  const razorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
+  res.json({
+    za: { provider: 'payfast', configured: Boolean(process.env.PAYFAST_MERCHANT_ID), enabled: false },
+    in: { provider: 'razorpay', configured: razorpayConfigured, enabled: false }
+  });
+});
 
 app.post('/api/contributions', requireAuth, async (req, res) => { const eventId = normalizeDocumentId(req.body.eventId); const amount = Number(req.body.amountCents); const currency = String(req.body.currency || '').toUpperCase(); if (!eventId || !Number.isInteger(amount) || amount <= 0 || !['ZAR', 'INR'].includes(currency)) return res.status(400).json({ error: 'Invalid contribution' }); try { const event = await resolveOwnedEvent(req.user.uid, eventId); if (event.error) return res.status(404).json({ error: 'Event not found' }); return res.status(503).json({ error: 'Contributions are not enabled' }); } catch (error) { console.error('Contribution create error:', error.message); sendInternalError(res, 'Unable to create contribution'); } });
 
