@@ -1139,6 +1139,7 @@
         <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
       </section>
+      <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Wholesale pricing</h2><p>Configure market/package pricing in integer minor units. Empty packages remain disabled.</p></div></div><form class="form-grid" onsubmit="savePartnerPricing(event)"><select id="wholesaleMarket"><option value="za">South Africa (ZAR)</option><option value="in">India (INR)</option></select><select id="wholesalePlan"><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><input id="wholesalePrice" type="number" min="0" placeholder="Minor units"><button class="primary">Save pricing</button></form></section>
 
       <!-- Stats -->
       <div class="stats-row">
@@ -1931,6 +1932,12 @@
   async function setPartnerStatus(id, status) {
     const response = await fetch(`${BACKEND}/api/admin/partners/${encodeURIComponent(id)}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ status }) });
     const data = await response.json(); if (!response.ok) return alert(data.error || 'Unable to update partner'); loadPartners();
+  }
+
+  async function savePartnerPricing(event) {
+    event.preventDefault();
+    const response = await fetch(`${BACKEND}/api/admin/partner-pricing`, { method: 'POST', headers: await adminHeaders(), body: JSON.stringify({ market: document.getElementById('wholesaleMarket').value, planId: document.getElementById('wholesalePlan').value, retailPriceCents: Number(document.getElementById('wholesalePrice').value), enabled: true, volumeTiers: [] }) });
+    const data = await response.json(); alert(response.ok ? 'Wholesale pricing saved.' : (data.error || 'Unable to save pricing'));
   }
 
   // Close modal on overlay click
