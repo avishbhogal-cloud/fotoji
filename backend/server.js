@@ -22,6 +22,9 @@ const CLOUDINARY_FOLDER_NAMESPACE = String(process.env.CLOUDINARY_FOLDER_NAMESPA
   .trim().replace(/^\/+|\/+$/g, '');
 const SMTP_FROM = String(process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
 const CONTACT_RECIPIENT = String(process.env.CONTACT_RECIPIENT || '').trim();
+const RAZORPAY_PLAN_PRICES = (() => {
+  try { return JSON.parse(process.env.RAZORPAY_PLAN_PRICES_JSON || '{}'); } catch { return {}; }
+})();
 const EVENT_MARKETS = new Set(Object.keys(MARKET_CONFIG));
 
 function deriveEventMarket(environment = process.env, host = '') {
@@ -127,7 +130,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Token'],
   maxAge: 86400
 }));
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '100kb', verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 const registrationLimiter = rateLimit({
@@ -1439,6 +1442,81 @@ app.post('/api/register', registrationLimiter, async (req, res) => {
     console.error('❌ Free registration error:', error);
     sendInternalError(res, 'Unable to create account');
   }
+});
+
+// ==================== SERVER-OWNED CHECKOUTS / RAZORPAY ====================
+function razorpayReady() {
+  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET && Object.keys(RAZORPAY_PLAN_PRICES).length);
+}
+
+function razorpayPlan(planId) {
+  const plan = RAZORPAY_PLAN_PRICES[planId];
+  if (!plan || !Number.isSafeInteger(plan.amountPaise) || plan.amountPaise < 1 || !Number.isSafeInteger(plan.photoQuota) || !Number.isSafeInteger(plan.activeDays)) return null;
+  return { id: planId, amountPaise: plan.amountPaise, photoQuota: plan.photoQuota, activeDays: plan.activeDays };
+}
+
+function razorpaySignature(orderId, paymentId) {
+  return crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '').update(`${orderId}|${paymentId}`).digest('hex');
+}
+
+function razorpayWebhookSignature(rawBody) {
+  return crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET || '').update(rawBody).digest('hex');
+}
+
+async function activateRazorpayOrder(order, paymentId, req) {
+  const orderRef = db.collection('razorpay_orders').doc(order.id);
+  const paymentRef = db.collection('payments').doc(`rzp_${order.id}`);
+  const userEmail = normalizeEmail(order.email);
+  let user;
+  try { user = await admin.auth().getUserByEmail(userEmail); }
+  catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+    user = await admin.auth().createUser({ email: userEmail, emailVerified: false });
+  }
+  const eventId = crypto.randomBytes(18).toString('base64url');
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + order.activeDays * 86400000);
+  await db.runTransaction(async transaction => {
+    const fresh = await transaction.get(orderRef);
+    if (!fresh.exists || fresh.data().status === 'completed') return;
+    const userRef = db.collection('users').doc(user.uid);
+    const eventRef = db.collection('events').doc(eventId);
+    transaction.set(userRef, { email: userEmail, defaultEventId: eventId, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    transaction.create ? transaction.create(eventRef, { ownerId: user.uid, name: order.eventName, status: 'active', market: 'in', environment: APP_ENV, planId: order.planId, photoQuota: order.photoQuota, uploadCount: 0, pendingUploadCount: 0, entitlementId: order.id, createdAt: admin.firestore.Timestamp.fromDate(now), updatedAt: admin.firestore.FieldValue.serverTimestamp(), expiresAt: admin.firestore.Timestamp.fromDate(expiresAt) }) : transaction.set(eventRef, { ownerId: user.uid, name: order.eventName, status: 'active', market: 'in', environment: APP_ENV, planId: order.planId, photoQuota: order.photoQuota, uploadCount: 0, pendingUploadCount: 0, entitlementId: order.id, createdAt: admin.firestore.Timestamp.fromDate(now), updatedAt: admin.firestore.FieldValue.serverTimestamp(), expiresAt: admin.firestore.Timestamp.fromDate(expiresAt) });
+    transaction.set(paymentRef, { reference: order.id, provider: 'razorpay', providerPaymentId: paymentId, email: userEmail, amount: order.amountPaise, currency: 'INR', status: 'success', userId: user.uid, eventId, plan: order.planId, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    transaction.update(orderRef, { status: 'completed', paymentId, userId: user.uid, eventId, completedAt: admin.firestore.FieldValue.serverTimestamp() });
+  });
+  return eventId;
+}
+
+app.post('/api/razorpay/orders', checkoutLimiter, async (req, res) => {
+  if (requestMarket(req) !== 'in') return res.status(409).json({ error: 'Razorpay is only available for India' });
+  if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
+  const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && razorpayPlan(planId);
+  if (!email || !plan || eventName === null) return res.status(400).json({ error: 'Invalid checkout details' });
+  try {
+    const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: plan.amountPaise, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { plan: planId, email } }), signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return res.status(502).json({ error: 'Unable to create payment order' });
+    const providerOrder = await response.json(); if (!providerOrder.id || providerOrder.amount !== plan.amountPaise || providerOrder.currency !== 'INR') return res.status(502).json({ error: 'Invalid payment order response' });
+    await db.collection('razorpay_orders').doc(providerOrder.id).create({ id: providerOrder.id, email, eventName: eventName || 'My Event', planId, amountPaise: plan.amountPaise, photoQuota: plan.photoQuota, activeDays: plan.activeDays, status: 'pending', market: 'in', createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    res.status(201).json({ orderId: providerOrder.id, amount: plan.amountPaise, currency: 'INR', keyId: process.env.RAZORPAY_KEY_ID });
+  } catch (error) { console.error('Razorpay order error:', error.message); sendInternalError(res, 'Unable to create payment order'); }
+});
+
+app.post('/api/razorpay/verify', paymentStatusLimiter, async (req, res) => {
+  if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
+  const orderId = normalizePaymentId(req.body.orderId); const paymentId = normalizePaymentId(req.body.paymentId); const signature = String(req.body.signature || '');
+  if (!orderId || !paymentId || !/^[a-f0-9]{64}$/.test(signature)) return res.status(400).json({ error: 'Invalid payment verification' });
+  try { const ref = db.collection('razorpay_orders').doc(orderId); const snap = await ref.get(); if (!snap.exists || snap.data().status !== 'pending') return res.status(409).json({ error: 'Payment order unavailable' }); if (!timingSafeTextEqual(signature, razorpaySignature(orderId, paymentId))) return res.status(400).json({ error: 'Invalid payment signature' }); const eventId = await activateRazorpayOrder(snap.data(), paymentId, req); res.json({ status: 'completed', eventId }); }
+  catch (error) { console.error('Razorpay verification error:', error.message); sendInternalError(res, 'Unable to verify payment'); }
+});
+
+app.post('/api/razorpay/webhook', async (req, res) => {
+  if (!razorpayReady()) return res.status(503).send('Razorpay is not configured');
+  const supplied = String(req.headers['x-razorpay-signature'] || ''); const raw = req.rawBody || Buffer.from('');
+  if (!supplied || !timingSafeTextEqual(supplied, razorpayWebhookSignature(raw))) return res.status(400).send('Invalid signature');
+  try { const body = JSON.parse(raw.toString('utf8')); const payment = body.payload?.payment?.entity; if (!payment?.order_id || body.event !== 'payment.captured') return res.status(200).send('OK'); const ref = db.collection('razorpay_orders').doc(normalizePaymentId(payment.order_id)); const snap = await ref.get(); if (!snap.exists) return res.status(404).send('Unknown order'); if (snap.data().status === 'completed') return res.status(200).send('OK'); await activateRazorpayOrder(snap.data(), normalizePaymentId(payment.id), req); return res.status(200).send('OK'); }
+  catch (error) { console.error('Razorpay webhook error:', error.message); return res.status(500).send('Webhook processing failed'); }
 });
 
 // ==================== SERVER-OWNED CHECKOUTS / PAYFAST ====================

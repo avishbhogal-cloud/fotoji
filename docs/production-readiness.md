@@ -14,7 +14,7 @@ The two public domains use the same codebase. The backend resolves event market 
 
 ## Environment variables
 
-Production requires the existing mandatory variables in `docs/environment-and-deployment.md`, including PayFast and SMTP. Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` only after Razorpay approval. Their absence must leave India paid checkout disabled; never use placeholder values.
+Production requires the existing mandatory variables in `docs/environment-and-deployment.md`, including PayFast and SMTP. Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and a server-managed `RAZORPAY_PLAN_PRICES_JSON` catalogue only after Razorpay approval. Their absence must leave India paid checkout disabled; never use placeholder values.
 
 Use production-only values for `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT`, `FRONTEND_PUBLIC_URL`, `BACKEND_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS`, Cloudinary variables, `CRON_SECRET`, PayFast, SMTP, and Razorpay. Verify no staging or Events In origin appears in the production CORS allow-list.
 

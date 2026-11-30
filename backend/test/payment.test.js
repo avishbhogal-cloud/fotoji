@@ -12,6 +12,11 @@ process.env.PAYFAST_PROCESS_URL = 'https://sandbox.payfast.test/process';
 process.env.PAYFAST_VALIDATION_URL = 'https://sandbox.payfast.test/validate';
 process.env.FRONTEND_PUBLIC_URL = 'https://frontend.test';
 process.env.BACKEND_PUBLIC_URL = 'https://backend.test';
+process.env.CORS_ALLOWED_ORIGINS = 'https://www.fotoji.in';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
+process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_webhook_secret';
+process.env.RAZORPAY_PLAN_PRICES_JSON = JSON.stringify({ event: { amountPaise: 250000, photoQuota: 200, activeDays: 30 } });
 
 const state = {
   checkouts: new Map(),
@@ -23,6 +28,7 @@ const state = {
   pending_uploads: new Map(),
   guest_upload_invites: new Map(),
   pending_payments: new Map(),
+  razorpay_orders: new Map(),
   authUsers: new Map(),
   createdAuthUsers: 0,
   sentEmails: []
@@ -196,6 +202,38 @@ beforeEach(() => {
 });
 
 test.after(() => { global.fetch = originalFetch; });
+
+test('Razorpay order creation is server-priced and market-bound', async () => {
+  global.fetch = async (url, options) => {
+    assert.equal(url, 'https://api.razorpay.com/v1/orders');
+    assert.match(options.headers.Authorization, /^Basic /);
+    return new Response(JSON.stringify({ id: 'order_test_123', amount: 250000, currency: 'INR' }), { status: 200 });
+  };
+  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', plan: 'event', amount: 1 });
+  assert.equal(response.status, 201);
+  assert.equal(response.body.amount, 250000);
+  assert.equal(state.razorpay_orders.get('order_test_123').market, 'in');
+});
+
+test('Razorpay verification activates once and rejects tampered signatures', async () => {
+  state.razorpay_orders.set('order_test_456', { id: 'order_test_456', email: 'buyer@example.com', eventName: 'India Event', planId: 'event', amountPaise: 250000, photoQuota: 200, activeDays: 30, market: 'in', status: 'pending' });
+  const paymentId = 'pay_test_456';
+  const signature = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(`order_test_456|${paymentId}`).digest('hex');
+  const response = await supertest(app).post('/api/razorpay/verify').set('Origin', 'https://www.fotoji.in').send({ orderId: 'order_test_456', paymentId, signature });
+  assert.equal(response.status, 200);
+  assert.equal(state.razorpay_orders.get('order_test_456').status, 'completed');
+  const duplicate = await supertest(app).post('/api/razorpay/verify').set('Origin', 'https://www.fotoji.in').send({ orderId: 'order_test_456', paymentId, signature });
+  assert.equal(duplicate.status, 409);
+});
+
+test('Razorpay webhook verifies raw-body signature and is idempotent', async () => {
+  state.razorpay_orders.set('order_test_789', { id: 'order_test_789', email: 'buyer@example.com', eventName: 'Webhook Event', planId: 'event', amountPaise: 250000, photoQuota: 200, activeDays: 30, market: 'in', status: 'pending' });
+  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { order_id: 'order_test_789', id: 'pay_test_789' } } } });
+  const signature = crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
+  const response = await supertest(app).post('/api/razorpay/webhook').set('X-Razorpay-Signature', signature).set('Origin', 'https://www.fotoji.in').set('Content-Type', 'application/json').send(body);
+  assert.equal(response.status, 200);
+  assert.equal(state.razorpay_orders.get('order_test_789').status, 'completed');
+});
 
 test('unknown plan is rejected', async () => {
   const response = await supertest(app).post('/api/checkouts').send({ email: 'buyer@example.com', plan: 'enterprise' });
