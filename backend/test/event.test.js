@@ -14,6 +14,7 @@ const marketConfig = require('../market-config');
 const partner = fs.readFileSync(path.join(__dirname, '../../frontend/partner.html'), 'utf8');
 const claimPage = fs.readFileSync(path.join(__dirname, '../../frontend/claim-event.html'), 'utf8');
 const adminPage = fs.readFileSync(path.join(__dirname, '../../frontend/admin.html'), 'utf8');
+const registryPage = fs.readFileSync(path.join(__dirname, '../../frontend/registry.html'), 'utf8');
 
 test('multi-event routes authorize owners and bind event-scoped records', () => {
   assert.match(server, /app\.post\('\/api\/events', requireAuth/);
@@ -116,6 +117,17 @@ test('Build 04C partner branding, filtering and terms controls are present', () 
   assert.match(partner, /eventFilter/);
   assert.match(partner, /logoUpload/);
   assert.match(partner, /api\.cloudinary\.com/);
+});
+
+test('gift registry is event-scoped, market-aware and transactionally reserved', () => {
+  assert.match(server, /gift_registries/);
+  assert.match(server, /gift_reservations/);
+  assert.match(server, /runTransaction\(async transaction/);
+  assert.match(server, /Requested quantity is no longer available/);
+  assert.match(server, /safeExternalUrl/);
+  assert.match(server, /api\/guest-registry/);
+  assert.match(registryPage, /X-Guest-Token/);
+  assert.match(rules, /match \/gift_registries/);
 });
 
 test('QR controls and upload failures fail safely without unsafe HTML injection', () => {

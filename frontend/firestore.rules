@@ -33,6 +33,9 @@ service cloud.firestore {
     match /partner_entitlements/{id} { allow read, write: if false; }
     match /event_handover_invites/{id} { allow read, write: if false; }
     match /event_audit/{id} { allow read, write: if false; }
+    match /gift_registries/{id} { allow read, write: if false; }
+    match /gift_registries/{registryId}/items/{itemId} { allow read, write: if false; }
+    match /gift_reservations/{id} { allow read, write: if false; }
 
     match /{document=**} { allow read, write: if false; }
   }

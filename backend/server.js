@@ -193,6 +193,12 @@ const CANONICAL_PAID_PLANS = new Set(['personal', 'event', 'pro']);
 const ADMIN_PLANS = new Set([...PUBLIC_PLANS, ...PAID_PLANS, 'unlimited']);
 const WHOLESALE_COLLECTION = 'partner_pricing';
 const PARTNER_TERMS_VERSION = 'draft-2026-11-29';
+const REGISTRY_MARKETS = new Set(['za', 'in']);
+const registryLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many registry requests. Please try again later.' } });
+
+function safeExternalUrl(value) {
+  try { const url = new URL(String(value || '').trim()); return ['https:'].includes(url.protocol) ? url.href : null; } catch { return null; }
+}
 
 function calculateWholesalePrice({ market, planId, partner, at = new Date(), quantity = 1 }) {
   const config = partner || {};
@@ -556,6 +562,49 @@ async function requireUploadPrincipal(req, res, next) {
 // ==================== HEALTH CHECK ====================
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// ==================== GIFT REGISTRY ====================
+async function registryEventForPrincipal(req) {
+  const eventId = normalizeDocumentId(req.body?.eventId || req.query?.eventId || req.uploadPrincipal?.eventId);
+  if (!eventId) return null;
+  const ownerId = req.user?.uid || req.uploadPrincipal?.ownerId;
+  const event = await resolveOwnedEvent(ownerId, eventId);
+  return event.error ? null : event;
+}
+
+app.get('/api/registries/:eventId', requireAuth, async (req, res) => {
+  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); const doc = await db.collection('gift_registries').doc(event.id).get(); const items = await db.collection('gift_registries').doc(event.id).collection('items').orderBy('sortOrder').get(); res.json({ registry: doc.exists ? { id: doc.id, ...doc.data() } : null, items: items.docs.map(item => ({ id: item.id, ...item.data() })) }); }
+  catch (error) { console.error('Registry owner read error:', error.message); sendInternalError(res, 'Unable to load registry'); }
+});
+
+app.put('/api/registries/:eventId', requireAuth, async (req, res) => {
+  const title = normalizeText(req.body.title, 160, { required: true }); const welcome = normalizeText(req.body.welcomeMessage, 1000); const visibility = ['guest', 'private', 'disabled'].includes(req.body.visibility) ? req.body.visibility : 'guest';
+  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error || !title) return res.status(400).json({ error: 'Valid registry details required' }); const market = EVENT_MARKETS.has(event.data.market) ? event.data.market : requestMarket(req); await db.collection('gift_registries').doc(event.id).set({ eventId: event.id, ownerId: req.user.uid, market, currency: market === 'in' ? 'INR' : 'ZAR', title, welcomeMessage: welcome, visibility, enabled: visibility !== 'disabled', status: 'open', updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); res.json({ success: true }); }
+  catch (error) { console.error('Registry owner update error:', error.message); sendInternalError(res, 'Unable to save registry'); }
+});
+
+app.post('/api/registries/:eventId/items', requireAuth, async (req, res) => {
+  const name = normalizeText(req.body.name, 160, { required: true }); const description = normalizeText(req.body.description, 1000); const quantity = Number(req.body.requestedQuantity || 1); const link = req.body.externalUrl ? safeExternalUrl(req.body.externalUrl) : null; const amount = req.body.targetAmountCents === undefined ? null : Number(req.body.targetAmountCents);
+  if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000 || (req.body.externalUrl && !link) || (amount !== null && (!Number.isInteger(amount) || amount < 0))) return res.status(400).json({ error: 'Invalid registry item' });
+  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); const ref = db.collection('gift_registries').doc(event.id).collection('items').doc(); await ref.set({ name, description, requestedQuantity: quantity, reservedQuantity: 0, externalUrl: link, targetAmountCents: amount, type: req.body.type === 'fund' ? 'fund' : 'gift', imageUrl: safeExternalUrl(req.body.imageUrl), sortOrder: Number(req.body.sortOrder) || 0, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); res.status(201).json({ id: ref.id }); }
+  catch (error) { console.error('Registry item create error:', error.message); sendInternalError(res, 'Unable to add registry item'); }
+});
+
+app.patch('/api/registries/:eventId/items/:itemId', requireAuth, async (req, res) => {
+  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); const update = {}; if (req.body.name !== undefined) update.name = normalizeText(req.body.name, 160, { required: true }); if (req.body.description !== undefined) update.description = normalizeText(req.body.description, 1000); if (req.body.externalUrl !== undefined) update.externalUrl = req.body.externalUrl ? safeExternalUrl(req.body.externalUrl) : null; if (req.body.requestedQuantity !== undefined) update.requestedQuantity = Math.max(1, Math.min(10000, Number(req.body.requestedQuantity))); update.updatedAt = admin.firestore.FieldValue.serverTimestamp(); await db.collection('gift_registries').doc(event.id).collection('items').doc(normalizeDocumentId(req.params.itemId)).update(update); res.json({ success: true }); }
+  catch (error) { console.error('Registry item update error:', error.message); sendInternalError(res, 'Unable to update registry item'); }
+});
+
+app.delete('/api/registries/:eventId/items/:itemId', requireAuth, async (req, res) => { try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); await db.collection('gift_registries').doc(event.id).collection('items').doc(normalizeDocumentId(req.params.itemId)).delete(); res.json({ success: true }); } catch (error) { console.error('Registry item delete error:', error.message); sendInternalError(res, 'Unable to remove registry item'); } });
+
+app.get('/api/guest-registry', requireUploadPrincipal, registryLimiter, async (req, res) => {
+  try { const eventId = req.uploadPrincipal.eventId; const registry = await db.collection('gift_registries').doc(eventId).get(); if (!registry.exists || registry.data().enabled !== true || registry.data().visibility !== 'guest') return res.status(404).json({ error: 'Registry unavailable' }); const items = await db.collection('gift_registries').doc(eventId).collection('items').orderBy('sortOrder').get(); res.json({ registry: { ...registry.data(), id: registry.id }, items: items.docs.map(item => ({ id: item.id, ...item.data() })) }); } catch (error) { console.error('Guest registry read error:', error.message); sendInternalError(res, 'Unable to load registry'); }
+});
+
+app.post('/api/guest-registry/reservations', requireUploadPrincipal, registryLimiter, async (req, res) => {
+  const itemId = normalizeDocumentId(req.body.itemId); const quantity = Number(req.body.quantity || 1); const name = normalizeText(req.body.name, 120); const message = normalizeText(req.body.message, 500); if (!itemId || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) return res.status(400).json({ error: 'Invalid reservation' });
+  try { const eventId = req.uploadPrincipal.eventId; const itemRef = db.collection('gift_registries').doc(eventId).collection('items').doc(itemId); const reservationRef = db.collection('gift_reservations').doc(); await db.runTransaction(async transaction => { const [item, registry] = await Promise.all([transaction.get(itemRef), transaction.get(db.collection('gift_registries').doc(eventId))]); if (!registry.exists || registry.data().enabled !== true || !item.exists) throw Object.assign(new Error('Registry item unavailable'), { statusCode: 404 }); const data = item.data(); const available = Math.max(0, Number(data.requestedQuantity || 0) - Number(data.reservedQuantity || 0)); if (available < quantity) throw Object.assign(new Error('Requested quantity is no longer available'), { statusCode: 409 }); transaction.update(itemRef, { reservedQuantity: admin.firestore.FieldValue.increment(quantity), updatedAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.create(reservationRef, { eventId, itemId, quantity, guestName: name || 'Anonymous guest', message: message || null, status: 'reserved', expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)), createdAt: admin.firestore.FieldValue.serverTimestamp() }); }); res.status(201).json({ reservationId: reservationRef.id }); } catch (error) { if (error.statusCode) return res.status(error.statusCode).json({ error: error.message }); console.error('Reservation error:', error.message); sendInternalError(res, 'Unable to reserve gift'); }
 });
 
 app.get('/api/market-config', (req, res) => {
