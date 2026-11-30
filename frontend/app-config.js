@@ -23,6 +23,14 @@
       za: { code: 'za', country: 'South Africa', currency: 'ZAR', currencySymbol: 'R', locale: 'en-ZA', timeZone: 'Africa/Johannesburg', publicDomain: 'www.fotoji.co.za', paymentGateway: 'payfast' },
       in: { code: 'in', country: 'India', currency: 'INR', currencySymbol: '₹', locale: 'en-IN', timeZone: 'Asia/Kolkata', publicDomain: 'www.fotoji.in', paymentGateway: 'razorpay' },
       ...(supplied.markets || {})
+    },
+    assets: {
+      heroByMarket: {
+        za: 'images/markets/za/hero-wedding.png',
+        in: 'images/markets/in/hero-wedding.png',
+        ...(supplied.assets?.heroByMarket || {})
+      },
+      ...(supplied.assets || {})
     }
   };
   global.APP_CONFIG = Object.freeze(config);
