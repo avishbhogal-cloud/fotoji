@@ -29,7 +29,7 @@ Use production-only values for `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT`
 
 ## Scheduled jobs and recovery
 
-Vercel cron invokes `send-reminders`, `process-expired`, and `process-registry-reservations`. Every request must carry `Authorization: Bearer $CRON_SECRET`. Firestore is the system of record; enable Firebase scheduled backups/export according to the approved retention policy before launch and record a restore drill. Roll back by restoring the prior Vercel/Firebase deployment artifact and its matching environment-variable set.
+Vercel Hobby-compatible daily cron invokes `send-reminders`, `process-expired`, and `process-registry-reservations`. Every request must carry `Authorization: Bearer $CRON_SECRET`; reservation expiry is therefore released during the next daily cleanup window. Firestore is the system of record; enable Firebase scheduled backups/export according to the approved retention policy before launch and record a restore drill. Roll back by restoring the prior Vercel/Firebase deployment artifact and its matching environment-variable set.
 
 ## Commercial boundaries
 

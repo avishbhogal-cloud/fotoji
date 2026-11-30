@@ -23,7 +23,7 @@
     },
     {
       "path": "/api/cron/process-registry-reservations",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 10 * * *"
     }
   ]
 }
