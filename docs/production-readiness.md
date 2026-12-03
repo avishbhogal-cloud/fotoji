@@ -1,14 +1,15 @@
 # FOTOJI production readiness
 
-This runbook prepares the shared FOTOJI application for isolated production deployment. It does not deploy, change DNS, activate payments, or modify legacy Events In resources.
+This runbook prepares the shared FOTOJI application for production on the already-renamed Firebase project `fotoji-staging` and existing Vercel project `fotoji-api-staging` (Pro). It does not provision replacement infrastructure, deploy, change DNS, activate payments, or modify legacy Events In resources.
 
 ## Required production resources
 
-- Firebase project dedicated to FOTOJI production, separate from `fotoji-staging`.
-- Vercel project dedicated to the FOTOJI API, with `backend/` as its root.
-- Cloudinary credentials and a production-only `CLOUDINARY_FOLDER_NAMESPACE` (for example `fotoji-production`).
-- Production Firebase service-account JSON stored only as a Vercel secret.
-- SMTP account dedicated to FOTOJI production.
+- Existing Firebase project ID `fotoji-staging`, whose display name is FOTOJI Production.
+- Existing Pro Vercel project `fotoji-api-staging`, with `backend/` as its root.
+- Existing Firebase Hosting site and both verified domain connections.
+- Existing Firebase service account retained as a Vercel secret.
+- Existing Cloudinary credentials with production-only `CLOUDINARY_FOLDER_NAMESPACE=fotoji-production`.
+- SMTP account dedicated to FOTOJI production when email is activated.
 
 The two public domains use the same codebase. The backend resolves event market from the trusted request origin and persists the server-derived market on event creation; clients cannot change it through ordinary event edits.
 

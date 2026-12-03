@@ -14,6 +14,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
     :root {
       --red:#64658f;
@@ -811,6 +812,19 @@
     const firebaseConfig = APP_CONFIG.firebase;
     const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
     const marketConfig = APP_CONFIG.markets[currentMarket];
+    async function configurePaymentCapability() {
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin } });
+        const capability = await response.json();
+        if (currentMarket !== 'in' || !capability.checkoutEnabled) return;
+        ['personal', 'event', 'pro'].forEach(plan => {
+          const node = document.getElementById(`price-${plan}`); if (node) node.textContent = `${marketConfig.currencySymbol}${plan === 'personal' ? '—' : '—'}`;
+          const button = document.getElementById(`buy-${plan}`);
+          if (button) { button.textContent = 'Choose plan'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
+        });
+      } catch (error) { console.warn('Payment capability unavailable'); }
+    }
+
     if (currentMarket === 'in') {
       document.getElementById('price-free').firstChild.textContent = '₹0 ';
       ['personal', 'event', 'pro'].forEach(plan => {
@@ -820,6 +834,8 @@
         if (button) { button.textContent = 'Coming soon'; button.removeAttribute('href'); button.setAttribute('aria-disabled', 'true'); button.onclick = event => event.preventDefault(); }
       });
     }
+
+    configurePaymentCapability();
 
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
@@ -970,6 +986,15 @@
       btn.disabled = true;
       btn.textContent = 'Preparing secure checkout...';
       try {
+        if (currentMarket === 'in') {
+          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin }, body: JSON.stringify({ email, plan, eventName }) });
+          const order = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(order.error || 'India checkout is unavailable');
+          const razorpay = new Razorpay({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Fotoji', description: `Fotoji ${plan} plan`, prefill: { email }, handler: async payment => {
+            const verified = await fetch(`${BACKEND_URL}/api/razorpay/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin }, body: JSON.stringify({ orderId: payment.razorpay_order_id, paymentId: payment.razorpay_payment_id, signature: payment.razorpay_signature }) });
+            const result = await verified.json().catch(() => ({})); if (!verified.ok) throw new Error(result.error || 'Payment verification failed'); window.location.href = `dashboard.html?event=${encodeURIComponent(result.eventId)}`;
+          }}); razorpay.on('payment.failed', () => showMsg('Payment was not completed. No event was activated.', 'error')); razorpay.open(); btn.disabled = false; btn.textContent = 'Register & Pay'; return;
+        }
         const response = await fetch(`${BACKEND_URL}/api/checkouts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

@@ -56,6 +56,12 @@ function requestMarket(req) {
   return CONFIGURED_EVENT_MARKET;
 }
 
+function publicUrlForMarket(market) {
+  const domain = MARKET_CONFIG[market]?.publicDomain;
+  if (!domain || !IS_DEPLOYED_ENV) return FRONTEND_PUBLIC_URL;
+  return `https://${domain}`;
+}
+
 function validateEnvironment(environment = process.env) {
   const environmentName = String(environment.APP_ENV || environment.NODE_ENV || 'local').trim().toLowerCase();
   if (!['local', 'test', 'staging', 'production'].includes(environmentName)) {
@@ -68,14 +74,9 @@ function validateEnvironment(environment = process.env) {
     'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'CLOUDINARY_FOLDER_NAMESPACE',
     'CRON_SECRET'
   ];
-  const productionOnlyRequired = [
-    'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
-    'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER',
-    'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT'
-  ];
-  const required = environmentName === 'production'
-    ? [...deployedRequired, ...productionOnlyRequired]
-    : deployedRequired;
+  // Integrations are optional at startup. Their endpoints fail closed until
+  // approved provider credentials are configured.
+  const required = deployedRequired;
   const missing = required.filter(name => !String(environment[name] || '').trim());
   if (missing.length) throw new Error(`Missing required ${environmentName} environment variables: ${missing.join(', ')}`);
   if (new URL(environment.FRONTEND_PUBLIC_URL).protocol !== 'https:' || new URL(environment.BACKEND_PUBLIC_URL).protocol !== 'https:') {
@@ -100,6 +101,7 @@ app.locals.validateEnvironment = validateEnvironment;
 app.locals.deriveEventMarket = deriveEventMarket;
 app.locals.eventIdentity = EVENT_IDENTITY_FIELDS;
 app.locals.marketConfig = MARKET_CONFIG;
+app.locals.publicUrlForMarket = publicUrlForMarket;
 
 // ==================== CLOUDINARY INIT ====================
 cloudinary.config({
@@ -606,7 +608,7 @@ app.post('/api/registries/:eventId/items', requireAuth, async (req, res) => {
 });
 
 app.patch('/api/registries/:eventId/items/:itemId', requireAuth, async (req, res) => {
-  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); const update = {}; if (req.body.name !== undefined) update.name = normalizeText(req.body.name, 160, { required: true }); if (req.body.description !== undefined) update.description = normalizeText(req.body.description, 1000); if (req.body.externalUrl !== undefined) update.externalUrl = req.body.externalUrl ? safeExternalUrl(req.body.externalUrl) : null; if (req.body.requestedQuantity !== undefined) update.requestedQuantity = Math.max(1, Math.min(10000, Number(req.body.requestedQuantity))); update.updatedAt = admin.firestore.FieldValue.serverTimestamp(); await db.collection('gift_registries').doc(event.id).collection('items').doc(normalizeDocumentId(req.params.itemId)).update(update); res.json({ success: true }); }
+  try { const event = await resolveOwnedEvent(req.user.uid, normalizeDocumentId(req.params.eventId)); if (event.error) return res.status(404).json({ error: 'Event not found' }); const update = {}; if (req.body.name !== undefined) update.name = normalizeText(req.body.name, 160, { required: true }); if (req.body.description !== undefined) update.description = normalizeText(req.body.description, 1000); if (req.body.externalUrl !== undefined) update.externalUrl = req.body.externalUrl ? safeExternalUrl(req.body.externalUrl) : null; if (req.body.requestedQuantity !== undefined) update.requestedQuantity = Math.max(1, Math.min(10000, Number(req.body.requestedQuantity))); if (req.body.sortOrder !== undefined) update.sortOrder = Math.max(0, Math.min(100000, Number(req.body.sortOrder) || 0)); update.updatedAt = admin.firestore.FieldValue.serverTimestamp(); await db.collection('gift_registries').doc(event.id).collection('items').doc(normalizeDocumentId(req.params.itemId)).update(update); res.json({ success: true }); }
   catch (error) { console.error('Registry item update error:', error.message); sendInternalError(res, 'Unable to update registry item'); }
 });
 
@@ -1622,6 +1624,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
     const returnParams = new URLSearchParams({ checkout: checkoutId, capability });
+    const checkoutFrontendUrl = publicUrlForMarket('za');
     const checkoutRef = db.collection('checkouts').doc(checkoutId);
     await checkoutRef.create({
       email,
@@ -1640,8 +1643,8 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
     const fields = {
       merchant_id: merchantId,
       merchant_key: merchantKey,
-      return_url: `${FRONTEND_PUBLIC_URL}/payment-return.html?${returnParams}`,
-      cancel_url: `${FRONTEND_PUBLIC_URL}/payment-return.html?${returnParams}&cancelled=1`,
+      return_url: `${checkoutFrontendUrl}/payment-return.html?${returnParams}`,
+      cancel_url: `${checkoutFrontendUrl}/payment-return.html?${returnParams}&cancelled=1`,
       notify_url: `${BACKEND_PUBLIC_URL}/api/payfast-notify`,
       m_payment_id: checkoutId,
       amount: (plan.priceCents / 100).toFixed(2),
@@ -1885,6 +1888,11 @@ app.get('/api/check-payment/:paymentId', paymentStatusLimiter, requireAuth, asyn
 // All administrative APIs require both a valid Firebase ID token and a
 // server-side administrator check against the authenticated user's record.
 app.use('/api/admin', requireAuth, requireAdmin);
+
+app.get('/api/market-capabilities', (req, res) => {
+  const market = requestMarket(req) || 'za';
+  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: market === 'in' ? 'razorpay' : 'payfast', checkoutEnabled: market === 'in' ? razorpayReady() : Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY) });
+});
 
 // ==================== RESELLER PORTAL ====================
 async function getPartner(uid) {

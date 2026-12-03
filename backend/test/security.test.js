@@ -191,18 +191,8 @@ test('staging validation permits PayFast and SMTP to be unconfigured', () => {
   assert.doesNotThrow(() => app.locals.validateEnvironment({ ...deployedEnvironment, APP_ENV: 'staging' }));
 });
 
-test('production validation continues to require PayFast and SMTP configuration', () => {
-  assert.throws(
-    () => app.locals.validateEnvironment({ ...deployedEnvironment, APP_ENV: 'production' }),
-    error => {
-      for (const name of [
-        'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE',
-        'PAYFAST_PROCESS_URL', 'PAYFAST_VALIDATION_URL', 'SMTP_HOST', 'SMTP_USER',
-        'SMTP_PASS', 'SMTP_FROM', 'CONTACT_RECIPIENT'
-      ]) assert.match(error.message, new RegExp(name));
-      return true;
-    }
-  );
+test('production validation permits unavailable PayFast and SMTP integrations', () => {
+  assert.doesNotThrow(() => app.locals.validateEnvironment({ ...deployedEnvironment, APP_ENV: 'production' }));
 });
 
 test('staging still requires Firebase, URLs, CORS, Cloudinary and cron configuration', () => {

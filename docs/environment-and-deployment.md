@@ -12,11 +12,12 @@ Copy `.env.example` to an ignored local `.env`. `APP_ENV=local` permits local de
 
 - `APP_ENV`: `local`, `staging`, or `production`.
 - `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT`: target project and JSON service credential. Never commit the JSON value.
-- `FRONTEND_PUBLIC_URL`, `BACKEND_PUBLIC_URL`: canonical public origins.
+- `FRONTEND_PUBLIC_URL`, `BACKEND_PUBLIC_URL`: canonical production origins. For the shared FOTOJI production deployment set `FRONTEND_PUBLIC_URL=https://www.fotoji.co.za`; `www.fotoji.in` remains an allow-listed market domain, and market-specific guest/claim URLs are derived server-side from the persisted event market.
 - `CORS_ALLOWED_ORIGINS`: comma-separated, exact origins. Old Events In origins have no implicit permission.
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_FOLDER_NAMESPACE`: isolated media account and folder namespace.
-- `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, `PAYFAST_PROCESS_URL`, `PAYFAST_VALIDATION_URL`: environment-specific payment configuration.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `CONTACT_RECIPIENT`: environment-specific mail configuration.
+- `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, `PAYFAST_PROCESS_URL`, `PAYFAST_VALIDATION_URL`: optional South African payment configuration; checkout returns 503 until configured.
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_PRICES_JSON`: optional Indian payment configuration; checkout returns 503 until all are configured.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `CONTACT_RECIPIENT`: optional mail configuration; email-dependent operations fail safely or report unavailable.
 - `CRON_SECRET`: strong random secret. Vercel sends it as `Authorization: Bearer <value>`.
 - `GUEST_INVITE_TTL_HOURS`: invite lifetime; defaults to 720 locally.
 
