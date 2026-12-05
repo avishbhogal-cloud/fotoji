@@ -546,10 +546,10 @@
       <div id="dropZone">
         <div class="drop-icon"><i class="fas fa-cloud-upload-alt"></i></div>
         <h3>Drop your photos here</h3>
-        <p>Accepts JPG, PNG, WebP, GIF and HEIC (max 50MB each)</p>
+        <p>Accepts JPG, PNG, WebP, GIF, HEIC, MP4, MOV and WebM (max 50MB each)</p>
         <label class="browse-btn" for="fileInput">Browse Files</label>
         <input type="file" id="fileInput" multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" />
+          accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,video/mp4,video/quicktime,video/webm" />
       </div>
 
       <div class="preview-grid" id="previewGrid"></div>
@@ -590,7 +590,7 @@
     // Allowed types
     const ALLOWED_TYPES = [
       'image/jpeg', 'image/png', 'image/webp',
-      'image/gif', 'image/heic', 'image/heif'
+      'image/gif', 'image/heic', 'image/heif', 'video/mp4', 'video/quicktime', 'video/webm'
     ];
 
     const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
@@ -765,7 +765,7 @@
 
       if (rejected.length) {
         const el = document.getElementById('rejectedMsg');
-        el.textContent = `Skipped (not allowed): ${rejected.join(', ')}. Only JPG, PNG, WebP, GIF and HEIC accepted.`;
+        el.textContent = `Skipped (not allowed): ${rejected.join(', ')}. Only JPG, PNG, WebP, GIF, HEIC, MP4, MOV and WebM accepted.`;
         el.style.display = 'block';
         setTimeout(() => el.style.display = 'none', 6000);
       }

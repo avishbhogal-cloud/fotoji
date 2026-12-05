@@ -230,7 +230,10 @@ const ALLOWED_UPLOAD_TYPES = new Set([
   'image/webp',
   'image/gif',
   'image/heic',
-  'image/heif'
+  'image/heif',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm'
 ]);
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const UPLOAD_RESERVATION_MINUTES = 15;
@@ -2039,6 +2042,13 @@ app.post('/api/partners/events/:eventId/access', requireAuth, async (req, res) =
     await db.collection('event_audit').add({ eventId, action: grant ? 'reseller_access_granted' : 'reseller_access_revoked', actorId: req.user.uid, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     res.json({ resellerGalleryAccess: grant });
   } catch (error) { console.error('Partner access update error:', error.message); sendInternalError(res, 'Unable to update partner access'); }
+});
+app.get('/api/partners/events/:eventId/access', requireAuth, async (req, res) => {
+  try {
+    const event = await db.collection('events').doc(normalizeDocumentId(req.params.eventId)).get();
+    if (!event.exists || event.data().ownerId !== req.user.uid || !event.data().resellerId) return res.status(404).json({ error: 'Reseller access is not applicable' });
+    res.json({ eventId: event.id, resellerId: event.data().resellerId, accessGranted: event.data().resellerAccessGranted === true });
+  } catch (error) { console.error('Partner access status error:', error.message); sendInternalError(res, 'Unable to load reseller access'); }
 });
 
 app.get('/api/partners/pricing', requireAuth, requireApprovedPartner, async (req, res) => {
