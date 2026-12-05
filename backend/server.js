@@ -1717,6 +1717,26 @@ app.post('/api/payfast-notify', async (req, res) => {
   const checkoutId = normalizePaymentId(req.body.m_payment_id);
   if (!checkoutId) return res.status(400).send('Invalid checkout');
   try {
+    if (checkoutId.startsWith('partner_')) {
+      const partnerRef = db.collection('partner_checkouts').doc(checkoutId);
+      const partnerDoc = await partnerRef.get();
+      if (!partnerDoc.exists) return res.status(404).send('Unknown checkout');
+      const partner = partnerDoc.data();
+      if (partner.merchantId !== process.env.PAYFAST_MERCHANT_ID || amountToCents(req.body.amount_gross) !== partner.amountMinor) return res.status(400).send('Payment mismatch');
+      if (req.body.payment_status !== 'COMPLETE' || !(await validatePayFastNotification(req.body))) return res.status(400).send('Validation failed');
+      if (partner.status === 'completed') return res.status(200).send('OK');
+      if ((toDate(partner.expiresAt) || new Date(0)) <= new Date()) return res.status(410).send('Checkout expired');
+      const entitlementRef = db.collection('partner_entitlements').doc(`pf_${checkoutId}`);
+      const paymentRef = db.collection('payments').doc(checkoutId);
+      await db.runTransaction(async transaction => {
+        const fresh = await transaction.get(partnerRef);
+        if (!fresh.exists || fresh.data().status !== 'pending') return;
+        transaction.create(entitlementRef, { partnerId: partner.partnerId, market: 'za', planId: partner.planId, status: 'available', paymentReference: checkoutId, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+        transaction.create(paymentRef, { checkoutId, partnerId: partner.partnerId, market: 'za', planId: partner.planId, provider: 'payfast', amountMinor: partner.amountMinor, currency: 'ZAR', status: 'success', paymentId: normalizeText(req.body.pf_payment_id, 100) || null, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+        transaction.update(partnerRef, { status: 'completed', paymentId: normalizeText(req.body.pf_payment_id, 100) || null, entitlementId: entitlementRef.id, completedAt: admin.firestore.FieldValue.serverTimestamp() });
+      });
+      return res.status(200).send('OK');
+    }
     const checkoutRef = db.collection('checkouts').doc(checkoutId);
     const checkoutDoc = await checkoutRef.get();
     if (!checkoutDoc.exists) return res.status(404).send('Unknown checkout');
@@ -2106,15 +2126,24 @@ app.post('/api/partners/checkout', requireAuth, requireApprovedPartner, checkout
     if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
     try { const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { partnerId: req.user.uid, planId } }) }); const order = await response.json(); if (!response.ok || !order.id) return res.status(502).json({ error: 'Unable to create wholesale order' }); await db.collection('partner_checkouts').doc(order.id).create({ id: order.id, partnerId: req.user.uid, market, planId, amountMinor: amount, status: 'pending', createdAt: admin.firestore.FieldValue.serverTimestamp() }); return res.status(201).json({ provider: 'razorpay', orderId: order.id, amount, currency: 'INR', keyId: process.env.RAZORPAY_KEY_ID }); } catch (error) { console.error('Partner checkout error:', error.message); return sendInternalError(res, 'Unable to create wholesale order'); }
   }
-  return res.status(503).json({ error: 'South African wholesale checkout requires PayFast activation' });
+  const merchantId = process.env.PAYFAST_MERCHANT_ID;
+  const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
+  if (!merchantId || !merchantKey || !BACKEND_PUBLIC_URL || !FRONTEND_PUBLIC_URL) return res.status(503).json({ error: 'South African wholesale checkout is not configured' });
+  const checkoutId = `partner_${crypto.randomBytes(18).toString('base64url')}`;
+  const capability = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  await db.collection('partner_checkouts').doc(checkoutId).create({ id: checkoutId, partnerId: req.user.uid, market, planId, amountMinor: amount, status: 'pending', merchantId, capabilityHash: crypto.createHash('sha256').update(capability).digest('hex'), expiresAt: admin.firestore.Timestamp.fromDate(expiresAt), createdAt: admin.firestore.FieldValue.serverTimestamp() });
+  const fields = { merchant_id: merchantId, merchant_key: merchantKey, return_url: `${publicUrlForMarket('za')}/partner-dashboard.html?checkout=${checkoutId}`, cancel_url: `${publicUrlForMarket('za')}/partner-dashboard.html?checkout=${checkoutId}&cancelled=1`, notify_url: `${BACKEND_PUBLIC_URL}/api/payfast-notify`, m_payment_id: checkoutId, amount: (amount / 100).toFixed(2), item_name: `Fotoji partner ${planId} plan`, email_address: req.user.email };
+  fields.signature = payFastSignature(fields);
+  return res.status(201).json({ provider: 'payfast', checkoutId, capability, processUrl: process.env.PAYFAST_PROCESS_URL || 'https://www.payfast.co.za/eng/process', fields, expiresAt: expiresAt.toISOString() });
 });
 
 app.post('/api/partners/checkout/verify', requireAuth, requireApprovedPartner, async (req, res) => {
   const orderId = normalizePaymentId(req.body.orderId); const paymentId = normalizePaymentId(req.body.paymentId); const signature = String(req.body.signature || '');
   if (!orderId || !paymentId || !timingSafeTextEqual(signature, razorpaySignature(orderId, paymentId))) return res.status(400).json({ error: 'Invalid payment verification' });
   const ref = db.collection('partner_checkouts').doc(orderId); const snap = await ref.get(); if (!snap.exists || snap.data().partnerId !== req.user.uid || snap.data().status !== 'pending') return res.status(409).json({ error: 'Wholesale order unavailable' });
-  const entitlementRef = db.collection('partner_entitlements').doc(`rzp_${orderId}`);
-  await db.runTransaction(async transaction => { const fresh = await transaction.get(ref); if (fresh.data().status !== 'pending') return; transaction.create(entitlementRef, { partnerId: req.user.uid, market: snap.data().market, planId: snap.data().planId, status: 'available', paymentReference: orderId, createdAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.update(ref, { status: 'completed', paymentId, entitlementId: entitlementRef.id, completedAt: admin.firestore.FieldValue.serverTimestamp() }); });
+  const entitlementRef = db.collection('partner_entitlements').doc(`rzp_${orderId}`); const paymentRef = db.collection('payments').doc(`partner_${orderId}`);
+  await db.runTransaction(async transaction => { const fresh = await transaction.get(ref); if (fresh.data().status !== 'pending') return; transaction.create(entitlementRef, { partnerId: req.user.uid, market: snap.data().market, planId: snap.data().planId, status: 'available', paymentReference: orderId, createdAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.create(paymentRef, { checkoutId: orderId, partnerId: req.user.uid, market: snap.data().market, planId: snap.data().planId, provider: 'razorpay', amountMinor: snap.data().amountMinor, currency: 'INR', status: 'success', paymentId, createdAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.update(ref, { status: 'completed', paymentId, entitlementId: entitlementRef.id, completedAt: admin.firestore.FieldValue.serverTimestamp() }); });
   res.json({ status: 'completed', entitlementId: entitlementRef.id });
 });
 
