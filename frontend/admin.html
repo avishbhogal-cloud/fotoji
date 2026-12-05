@@ -1139,6 +1139,7 @@
         <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
       </section>
+      <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Retail catalogue</h2><p>Authoritative market prices and entitlements (integer minor units).</p></div></div><form class="form-grid" onsubmit="saveRetailCatalogue(event)"><select id="retailMarket"><option value="za">South Africa (ZAR)</option><option value="in">India (INR)</option></select><select id="retailPlan"><option value="free">Starter</option><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><input id="retailPrice" type="number" min="0" required placeholder="Price minor units"><input id="retailQuota" type="number" min="0" required placeholder="Photo quota"><input id="retailRetention" type="number" min="1" value="30" required placeholder="Retention days"><label><input id="retailEnabled" type="checkbox"> Enabled</label><button class="primary">Save catalogue</button></form></section>
       <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Wholesale pricing</h2><p>Configure market/package pricing in integer minor units. Empty packages remain disabled.</p></div></div><form class="form-grid" onsubmit="savePartnerPricing(event)"><select id="wholesaleMarket"><option value="za">South Africa (ZAR)</option><option value="in">India (INR)</option></select><select id="wholesalePlan"><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><input id="wholesalePrice" type="number" min="0" placeholder="Minor units"><button class="primary">Save pricing</button></form></section>
 
       <!-- Stats -->
@@ -1932,6 +1933,14 @@
   async function setPartnerStatus(id, status) {
     const response = await fetch(`${BACKEND}/api/admin/partners/${encodeURIComponent(id)}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ status }) });
     const data = await response.json(); if (!response.ok) return alert(data.error || 'Unable to update partner'); loadPartners();
+  }
+
+  async function saveRetailCatalogue(event) {
+    event.preventDefault();
+    const market = document.getElementById('retailMarket').value;
+    const plan = document.getElementById('retailPlan').value;
+    const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${plan}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ priceMinor: Number(document.getElementById('retailPrice').value), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: 0, maxFileSizeBytes: 52428800, retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked }) });
+    const data = await response.json(); alert(response.ok ? 'Retail catalogue saved.' : (data.error || 'Unable to save catalogue'));
   }
 
   async function savePartnerPricing(event) {

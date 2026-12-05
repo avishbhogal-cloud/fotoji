@@ -607,7 +607,7 @@ test('new free galleries receive the shared 30-day lifecycle window', async () =
   assert.equal(account.defaultEventId, response.body.eventId);
   assert.equal(account.plan, undefined);
   assert.equal(created.planId, 'free');
-  assert.equal(created.photoQuota, 5);
+  assert.equal(created.photoQuota, 10);
   const duration = created.expiresAt.getTime() - before;
   assert.ok(duration >= 30 * 24 * 60 * 60 * 1000 - 1000);
   assert.ok(duration <= 30 * 24 * 60 * 60 * 1000 + 1000);

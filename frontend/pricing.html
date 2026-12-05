@@ -812,6 +812,19 @@
     const firebaseConfig = APP_CONFIG.firebase;
     const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
     const marketConfig = APP_CONFIG.markets[currentMarket];
+    async function loadAuthoritativeCatalogue() {
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/catalogue`, { headers: { Origin: window.location.origin } });
+        if (!response.ok) return;
+        const catalogue = await response.json();
+        (catalogue.plans || []).forEach(plan => {
+          const node = document.getElementById(`price-${plan.id}`);
+          if (node) node.firstChild.textContent = `${marketConfig.currencySymbol}${(Number(plan.priceMinor || 0) / 100).toFixed(0)} `;
+          const button = document.getElementById(`buy-${plan.id}`);
+          if (button && plan.id !== 'free' && plan.enabled === false) { button.textContent = 'Available soon'; button.setAttribute('aria-disabled', 'true'); button.onclick = event => event.preventDefault(); }
+        });
+      } catch (error) { console.warn('Catalogue unavailable'); }
+    }
     async function configurePaymentCapability() {
       try {
         const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin } });
@@ -836,6 +849,7 @@
     }
 
     configurePaymentCapability();
+    loadAuthoritativeCatalogue();
 
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
