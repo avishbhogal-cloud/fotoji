@@ -24,6 +24,14 @@ test('multi-event routes authorize owners and bind event-scoped records', () => 
   assert.match(server, /mediaFolder\(ownerId, event\.id/);
 });
 
+test('commercial closure exposes catalogue, reseller checkout, media quotas and external registries', () => {
+  assert.match(server, /app\.get\('\/api\/catalogue'/);
+  assert.match(server, /app\.post\('\/api\/partners\/checkout'/);
+  assert.match(server, /pendingVideoCount/);
+  assert.match(server, /videoUploadCount/);
+  assert.match(server, /externalRegistries/);
+});
+
 test('authenticated pricing flow preserves Firebase session and creates owner-bound free events', () => {
   assert.match(server, /app\.post\('\/api\/events\/free', requireAuth, registrationLimiter/);
   assert.match(server, /ownerId,\s*name,\s*status: 'active',[\s\S]*planId: 'free'/s);

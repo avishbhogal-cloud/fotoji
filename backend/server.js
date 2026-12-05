@@ -251,6 +251,7 @@ const ALLOWED_UPLOAD_TYPES = new Set([
   'video/quicktime',
   'video/webm'
 ]);
+const VIDEO_UPLOAD_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const UPLOAD_RESERVATION_MINUTES = 15;
 const MAX_ARCHIVE_FILES = 100;
@@ -319,6 +320,7 @@ function normalizeFileType(value) {
   const fileType = value.trim().toLowerCase();
   return ALLOWED_UPLOAD_TYPES.has(fileType) ? fileType : null;
 }
+function uploadMediaKind(fileType) { return VIDEO_UPLOAD_TYPES.has(fileType) ? 'video' : 'photo'; }
 
 function toDate(value) {
   if (!value) return null;
@@ -1003,7 +1005,9 @@ app.post('/api/guest-upload/session', requireUploadPrincipal, async (req, res) =
       eventId: event.id,
       eventName: event.data.name || 'My Event',
       uploadsUsed: uploadsSnap.size,
-      photosLimit: event.data.photoQuota
+      photosLimit: event.data.photoQuota,
+      videosUsed: Number(event.data.videoUploadCount || 0),
+      videosLimit: event.data.videoQuota ?? 0
     });
   } catch (error) {
     console.error('❌ Guest upload session error:', error);
@@ -1021,6 +1025,7 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
     if (!fileType) return res.status(400).json({ error: 'File type is not allowed' });
     if (!fileSize) return res.status(400).json({ error: 'File size is invalid or exceeds 50MB' });
     if (!fileName) return res.status(400).json({ error: 'Invalid file name' });
+    const mediaKind = uploadMediaKind(fileType);
 
     const { ownerId, type, inviteHash } = req.uploadPrincipal;
     const event = await eventForUploadRequest(req);
@@ -1054,9 +1059,12 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
 
       const pendingField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
       const pendingCount = Math.max(0, Number(eventDoc.data()[pendingField]) || 0);
-      const photosLimit = eventData.photoQuota;
-      if (photosLimit !== 'unlimited' && uploadsSnap.size + pendingCount >= photosLimit) {
-        const error = new Error(`Upload limit reached (${photosLimit} photos)`);
+      const quota = mediaKind === 'video' ? (eventData.videoQuota ?? 0) : eventData.photoQuota;
+      const used = mediaKind === 'video' ? Number(eventData.videoUploadCount || 0) : uploadsSnap.docs.filter(doc => !VIDEO_UPLOAD_TYPES.has(doc.data().type)).length;
+      const pendingMediaField = mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount';
+      const pendingMedia = eventDoc.data()[pendingMediaField] === undefined ? pendingCount : Number(eventDoc.data()[pendingMediaField] || 0);
+      if (quota !== 'unlimited' && used + pendingMedia >= Number(quota || 0)) {
+        const error = new Error(`${mediaKind === 'video' ? 'Video' : 'Photo'} upload limit reached (${quota})`);
         error.statusCode = 403;
         throw error;
       }
@@ -1069,12 +1077,15 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
         expectedPublicId,
         fileName,
         fileType,
+        mediaKind,
         fileSize,
         status: 'pending',
         expiresAt: admin.firestore.Timestamp.fromDate(reservationExpiresAt),
         createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
-      transaction.update(counterRef, { [pendingField]: pendingCount + 1 });
+      const pendingUpdate = { [pendingField]: pendingCount + 1 };
+      if (!event.legacy) pendingUpdate[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] = Number(eventDoc.data()[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] || 0) + 1;
+      transaction.update(counterRef, pendingUpdate);
     });
 
     const timestamp = Math.round(new Date().getTime() / 1000);
@@ -1152,7 +1163,10 @@ async function cleanupExpectedOrphan(reservationRef, reservation, publicId) {
       if (eventDoc.exists) {
         const pendingField = event.legacy ? 'pending_upload_count' : 'pendingUploadCount';
         const pendingCount = Math.max(0, Number(eventDoc.data()[pendingField]) || 0);
-        transaction.update(event.ref, { [pendingField]: Math.max(0, pendingCount - 1) });
+        const mediaKind = reservation.mediaKind || uploadMediaKind(reservation.fileType);
+        const update = { [pendingField]: Math.max(0, pendingCount - 1) };
+        if (!event.legacy) update[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] = Math.max(0, Number(eventDoc.data()[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] || 0) - 1);
+        transaction.update(event.ref, update);
       }
     });
     return true;
@@ -1255,7 +1269,12 @@ app.post('/api/save-upload', requireUploadPrincipal, async (req, res) => {
         committedAt: admin.firestore.FieldValue.serverTimestamp()
       });
       const counterUpdate = { [pendingField]: Math.max(0, pendingCount - 1) };
-      if (uploadCountField) counterUpdate[uploadCountField] = Math.max(0, Number(eventDoc.data().uploadCount) || 0) + 1;
+      if (uploadCountField) {
+        counterUpdate[uploadCountField] = Math.max(0, Number(eventDoc.data().uploadCount) || 0) + 1;
+        const mediaKind = reservation.mediaKind || uploadMediaKind(reservation.fileType);
+        counterUpdate[mediaKind === 'video' ? 'videoUploadCount' : 'photoUploadCount'] = Number(eventDoc.data()[mediaKind === 'video' ? 'videoUploadCount' : 'photoUploadCount'] || 0) + 1;
+        counterUpdate[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] = Math.max(0, Number(eventDoc.data()[mediaKind === 'video' ? 'pendingVideoCount' : 'pendingPhotoCount'] || 0) - 1);
+      }
       transaction.update(counterRef, counterUpdate);
     });
 
@@ -2077,6 +2096,26 @@ app.get('/api/partners/events/:eventId/access', requireAuth, async (req, res) =>
 app.get('/api/partners/pricing', requireAuth, requireApprovedPartner, async (req, res) => {
   try { const snapshot = await db.collection(WHOLESALE_COLLECTION).where('market', '==', req.partner.market).where('enabled', '==', true).get(); res.json({ market: req.partner.market, packages: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data(), calculatedPriceCents: calculateWholesalePrice(doc.data()) })) }); }
   catch (error) { console.error('Partner pricing error:', error.message); sendInternalError(res, 'Unable to load partner pricing'); }
+});
+
+app.post('/api/partners/checkout', requireAuth, requireApprovedPartner, checkoutLimiter, async (req, res) => {
+  const planId = canonicalPlanId(req.body.plan); const market = req.partner.market; const offer = planId ? await db.collection(WHOLESALE_COLLECTION).doc(`${market}_${planId}`).get() : null;
+  if (!offer?.exists || offer.data().enabled !== true) return res.status(503).json({ error: 'Wholesale package is not approved' });
+  const amount = calculateWholesalePrice(offer.data(), new Date(), 1); if (!Number.isInteger(amount) || amount < 1) return res.status(503).json({ error: 'Wholesale price is unavailable' });
+  if (market === 'in') {
+    if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
+    try { const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { partnerId: req.user.uid, planId } }) }); const order = await response.json(); if (!response.ok || !order.id) return res.status(502).json({ error: 'Unable to create wholesale order' }); await db.collection('partner_checkouts').doc(order.id).create({ id: order.id, partnerId: req.user.uid, market, planId, amountMinor: amount, status: 'pending', createdAt: admin.firestore.FieldValue.serverTimestamp() }); return res.status(201).json({ provider: 'razorpay', orderId: order.id, amount, currency: 'INR', keyId: process.env.RAZORPAY_KEY_ID }); } catch (error) { console.error('Partner checkout error:', error.message); return sendInternalError(res, 'Unable to create wholesale order'); }
+  }
+  return res.status(503).json({ error: 'South African wholesale checkout requires PayFast activation' });
+});
+
+app.post('/api/partners/checkout/verify', requireAuth, requireApprovedPartner, async (req, res) => {
+  const orderId = normalizePaymentId(req.body.orderId); const paymentId = normalizePaymentId(req.body.paymentId); const signature = String(req.body.signature || '');
+  if (!orderId || !paymentId || !timingSafeTextEqual(signature, razorpaySignature(orderId, paymentId))) return res.status(400).json({ error: 'Invalid payment verification' });
+  const ref = db.collection('partner_checkouts').doc(orderId); const snap = await ref.get(); if (!snap.exists || snap.data().partnerId !== req.user.uid || snap.data().status !== 'pending') return res.status(409).json({ error: 'Wholesale order unavailable' });
+  const entitlementRef = db.collection('partner_entitlements').doc(`rzp_${orderId}`);
+  await db.runTransaction(async transaction => { const fresh = await transaction.get(ref); if (fresh.data().status !== 'pending') return; transaction.create(entitlementRef, { partnerId: req.user.uid, market: snap.data().market, planId: snap.data().planId, status: 'available', paymentReference: orderId, createdAt: admin.firestore.FieldValue.serverTimestamp() }); transaction.update(ref, { status: 'completed', paymentId, entitlementId: entitlementRef.id, completedAt: admin.firestore.FieldValue.serverTimestamp() }); });
+  res.json({ status: 'completed', entitlementId: entitlementRef.id });
 });
 
 app.post('/api/events/claim', requireAuth, async (req, res) => {
