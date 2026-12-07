@@ -179,9 +179,10 @@ const PLAN_CATALOGUE = Object.freeze({
   event: Object.freeze({ id: 'event', name: 'Event', priceCents: 20000, photoQuota: 250, activeDays: 30 }),
   pro: Object.freeze({ id: 'pro', name: 'Pro', priceCents: 45000, photoQuota: 500, activeDays: 30 })
 });
+const INITIAL_MEDIA_LIMITS = Object.freeze({ maxPhotoSizeBytes: 10485760, maxVideoSizeBytes: 26214400 });
 const INITIAL_MARKET_CATALOGUE = Object.freeze({
-  za: Object.freeze({ free: { ...PLAN_CATALOGUE.free, priceMinor: 0, currency: 'ZAR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, personal: { ...PLAN_CATALOGUE.personal, priceMinor: 15000, currency: 'ZAR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, event: { ...PLAN_CATALOGUE.event, priceMinor: 20000, currency: 'ZAR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, pro: { ...PLAN_CATALOGUE.pro, priceMinor: 45000, currency: 'ZAR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true } }),
-  in: Object.freeze({ free: { ...PLAN_CATALOGUE.free, priceMinor: 0, currency: 'INR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, personal: { ...PLAN_CATALOGUE.personal, priceMinor: 49900, currency: 'INR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: false }, event: { ...PLAN_CATALOGUE.event, priceMinor: 79900, currency: 'INR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: false }, pro: { ...PLAN_CATALOGUE.pro, priceMinor: 149900, currency: 'INR', videoQuota: 0, maxFileSizeBytes: 50 * 1024 * 1024, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: false } })
+  za: Object.freeze({ free: { ...PLAN_CATALOGUE.free, priceMinor: 0, currency: 'ZAR', videoQuota: 1, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, personal: { ...PLAN_CATALOGUE.personal, priceMinor: 15000, currency: 'ZAR', videoQuota: 3, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, event: { ...PLAN_CATALOGUE.event, priceMinor: 20000, currency: 'ZAR', videoQuota: 5, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, pro: { ...PLAN_CATALOGUE.pro, priceMinor: 45000, currency: 'ZAR', videoQuota: 10, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true } }),
+  in: Object.freeze({ free: { ...PLAN_CATALOGUE.free, priceMinor: 0, currency: 'INR', videoQuota: 1, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, personal: { ...PLAN_CATALOGUE.personal, priceMinor: 49900, currency: 'INR', videoQuota: 3, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, event: { ...PLAN_CATALOGUE.event, priceMinor: 79900, currency: 'INR', videoQuota: 5, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true }, pro: { ...PLAN_CATALOGUE.pro, priceMinor: 149900, currency: 'INR', videoQuota: 10, ...INITIAL_MEDIA_LIMITS, retentionDays: 30, zipEnabled: true, registryEnabled: true, enabled: true } })
 });
 const LEGACY_PLAN_ALIASES = Object.freeze({ '50': 'personal', '150': 'event', '500': 'pro' });
 
@@ -217,6 +218,10 @@ async function getCommercialPlan(market, planId) {
     const doc = await db.collection('commercial_catalogue').doc(`${market}_${canonical}`).get();
     return doc.exists ? { ...fallback, ...doc.data(), id: canonical, market } : { ...fallback, market };
   } catch { return { ...fallback, market }; }
+}
+async function paymentChannelEnabled(market, channel) {
+  const configured = market === 'za' ? Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY) : Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
+  try { const doc = await db.collection('payment_activation').doc(`${market}_${channel}`).get(); if (doc.exists) return doc.data().enabled === true; return configured; } catch { return configured; }
 }
 
 function safeExternalUrl(value) {
@@ -792,6 +797,7 @@ app.post('/api/events/free', requireAuth, registrationLimiter, async (req, res) 
     const eventId = crypto.randomBytes(18).toString('base64url');
     const now = new Date();
     const expiresAt = new Date(now.getTime() + PLAN_CATALOGUE.free.activeDays * 24 * 60 * 60 * 1000);
+    const catalogue = await getCommercialPlan(requestMarket(req), 'free');
     const event = {
       ownerId,
       name,
@@ -800,6 +806,9 @@ app.post('/api/events/free', requireAuth, registrationLimiter, async (req, res) 
       environment: APP_ENV,
       planId: 'free',
       photoQuota: PLAN_CATALOGUE.free.photoQuota,
+      videoQuota: catalogue.videoQuota,
+      maxPhotoSizeBytes: catalogue.maxPhotoSizeBytes,
+      maxVideoSizeBytes: catalogue.maxVideoSizeBytes,
       uploadCount: 0,
       pendingUploadCount: 0,
       createdAt: admin.firestore.Timestamp.fromDate(now),
@@ -1050,6 +1059,8 @@ app.post('/api/sign-upload', requireUploadPrincipal, async (req, res) => {
       }
 
       const eventData = event.legacy ? legacyEventFromUser(ownerId, eventDoc.data()) : eventDoc.data();
+      const maxSize = mediaKind === 'video' ? Number(eventData.maxVideoSizeBytes || eventData.maxFileSizeBytes || INITIAL_MEDIA_LIMITS.maxVideoSizeBytes) : Number(eventData.maxPhotoSizeBytes || eventData.maxFileSizeBytes || INITIAL_MEDIA_LIMITS.maxPhotoSizeBytes);
+      if (fileSize > maxSize) { const error = new Error(`${mediaKind === 'video' ? 'Video' : 'Photo'} file exceeds the event limit`); error.statusCode = 413; throw error; }
       const unavailable = eventUnavailableReason(eventData);
       if (unavailable) {
         const error = new Error(unavailable);
@@ -1531,6 +1542,7 @@ async function activateRazorpayOrder(order, paymentId, req) {
 
 app.post('/api/razorpay/orders', checkoutLimiter, async (req, res) => {
   if (requestMarket(req) !== 'in') return res.status(409).json({ error: 'Razorpay is only available for India' });
+  if (!(await paymentChannelEnabled('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
   if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
   const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && await razorpayPlan(planId);
   if (!email || !plan || eventName === null) return res.status(400).json({ error: 'Invalid checkout details' });
@@ -1648,9 +1660,9 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
   if (requestMarket(req) === 'in') {
     return res.status(409).json({ error: 'Paid packages are not yet available in India' });
   }
-
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
+  if (!(await paymentChannelEnabled('za', 'retail'))) return res.status(503).json({ error: merchantId && merchantKey ? 'South African checkout is not yet enabled' : 'Checkout is not configured' });
   if (!merchantId || !merchantKey || !FRONTEND_PUBLIC_URL || !BACKEND_PUBLIC_URL) {
     return res.status(503).json({ error: 'Checkout is not configured' });
   }
@@ -1670,6 +1682,9 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
       planId,
       expectedAmountCents: plan.priceMinor,
       photoQuota: plan.photoQuota,
+      videoQuota: plan.videoQuota,
+      maxPhotoSizeBytes: plan.maxPhotoSizeBytes,
+      maxVideoSizeBytes: plan.maxVideoSizeBytes,
       activeDays: plan.retentionDays,
       eventName: eventName || 'My Event',
       merchantId,
@@ -1817,6 +1832,9 @@ app.post('/api/payfast-notify', async (req, res) => {
           environment: APP_ENV,
           planId: checkout.planId,
           photoQuota: checkout.photoQuota,
+          videoQuota: checkout.videoQuota || 0,
+          maxPhotoSizeBytes: checkout.maxPhotoSizeBytes || INITIAL_MEDIA_LIMITS.maxPhotoSizeBytes,
+          maxVideoSizeBytes: checkout.maxVideoSizeBytes || INITIAL_MEDIA_LIMITS.maxVideoSizeBytes,
           uploadCount: 0,
           pendingUploadCount: 0,
           entitlementId: checkoutId,
@@ -2123,12 +2141,13 @@ app.post('/api/partners/checkout', requireAuth, requireApprovedPartner, checkout
   if (!offer?.exists || offer.data().enabled !== true) return res.status(503).json({ error: 'Wholesale package is not approved' });
   const amount = calculateWholesalePrice(offer.data(), new Date(), 1); if (!Number.isInteger(amount) || amount < 1) return res.status(503).json({ error: 'Wholesale price is unavailable' });
   if (market === 'in') {
+    if (!(await paymentChannelEnabled('in', 'reseller'))) return res.status(503).json({ error: 'India partner checkout is not yet enabled' });
     if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
     try { const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { partnerId: req.user.uid, planId } }) }); const order = await response.json(); if (!response.ok || !order.id) return res.status(502).json({ error: 'Unable to create wholesale order' }); await db.collection('partner_checkouts').doc(order.id).create({ id: order.id, partnerId: req.user.uid, market, planId, amountMinor: amount, status: 'pending', createdAt: admin.firestore.FieldValue.serverTimestamp() }); return res.status(201).json({ provider: 'razorpay', orderId: order.id, amount, currency: 'INR', keyId: process.env.RAZORPAY_KEY_ID }); } catch (error) { console.error('Partner checkout error:', error.message); return sendInternalError(res, 'Unable to create wholesale order'); }
   }
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  if (!merchantId || !merchantKey || !BACKEND_PUBLIC_URL || !FRONTEND_PUBLIC_URL) return res.status(503).json({ error: 'South African wholesale checkout is not configured' });
+  if (!(await paymentChannelEnabled('za', 'reseller')) || !merchantId || !merchantKey || !BACKEND_PUBLIC_URL || !FRONTEND_PUBLIC_URL) return res.status(503).json({ error: 'South African wholesale checkout is not yet enabled' });
   const checkoutId = `partner_${crypto.randomBytes(18).toString('base64url')}`;
   const capability = crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
@@ -2189,14 +2208,16 @@ app.get('/api/admin/catalogue', async (req, res) => {
   const plans = await Promise.all(Object.keys(PLAN_CATALOGUE).map(id => getCommercialPlan(market, id)));
   res.json({ market, plans });
 });
+app.get('/api/admin/payment-activation', async (req, res) => { const rows = []; for (const market of ['za', 'in']) for (const channel of ['retail', 'reseller']) { const doc = await db.collection('payment_activation').doc(`${market}_${channel}`).get(); rows.push({ market, channel, enabled: doc.exists && doc.data().enabled === true }); } res.json({ channels: rows }); });
+app.patch('/api/admin/payment-activation/:market/:channel', async (req, res) => { const market = normalizeMarket(req.params.market); const channel = ['retail', 'reseller'].includes(req.params.channel) ? req.params.channel : null; if (!market || !channel || typeof req.body.enabled !== 'boolean') return res.status(400).json({ error: 'Invalid payment activation' }); await db.collection('payment_activation').doc(`${market}_${channel}`).set({ market, channel, enabled: req.body.enabled, updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); res.json({ market, channel, enabled: req.body.enabled }); });
 
 app.patch('/api/admin/catalogue/:market/:planId', async (req, res) => {
   const market = normalizeMarket(req.params.market); const planId = canonicalPlanId(req.params.planId);
-  const priceMinor = Number(req.body.priceMinor); const photoQuota = Number(req.body.photoQuota); const videoQuota = Number(req.body.videoQuota || 0); const maxFileSizeBytes = Number(req.body.maxFileSizeBytes); const retentionDays = Number(req.body.retentionDays);
-  if (!market || !planId || !Number.isSafeInteger(priceMinor) || priceMinor < 0 || !Number.isSafeInteger(photoQuota) || photoQuota < 0 || !Number.isSafeInteger(videoQuota) || videoQuota < 0 || !Number.isSafeInteger(maxFileSizeBytes) || maxFileSizeBytes < 1 || !Number.isSafeInteger(retentionDays) || retentionDays < 1) return res.status(400).json({ error: 'Invalid catalogue settings' });
+  const priceMinor = Number(req.body.priceMinor); const photoQuota = Number(req.body.photoQuota); const videoQuota = Number(req.body.videoQuota); const maxPhotoSizeBytes = Number(req.body.maxPhotoSizeBytes); const maxVideoSizeBytes = Number(req.body.maxVideoSizeBytes); const retentionDays = Number(req.body.retentionDays);
+  if (!market || !planId || !Number.isSafeInteger(priceMinor) || priceMinor < 0 || !Number.isSafeInteger(photoQuota) || photoQuota < 0 || !Number.isSafeInteger(videoQuota) || videoQuota < 0 || !Number.isSafeInteger(maxPhotoSizeBytes) || maxPhotoSizeBytes < 1 || !Number.isSafeInteger(maxVideoSizeBytes) || maxVideoSizeBytes < 1 || !Number.isSafeInteger(retentionDays) || retentionDays < 1) return res.status(400).json({ error: 'Invalid catalogue settings' });
   try {
-    const ref = db.collection('commercial_catalogue').doc(`${market}_${planId}`); const before = await ref.get();
-    await ref.set({ market, planId, name: INITIAL_MARKET_CATALOGUE[market][planId].name, currency: market === 'in' ? 'INR' : 'ZAR', priceMinor, photoQuota, videoQuota, maxFileSizeBytes, retentionDays, zipEnabled: req.body.zipEnabled !== false, registryEnabled: req.body.registryEnabled !== false, enabled: req.body.enabled === true, promotionalPriceMinor: req.body.promotionalPriceMinor === '' ? null : Number(req.body.promotionalPriceMinor ?? null), updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    const ref = db.collection('commercial_catalogue').doc(`${market}_${planId}`); const before = await ref.get(); const current = before.exists ? before.data() : INITIAL_MARKET_CATALOGUE[market][planId];
+    await ref.set({ ...current, market, planId, name: INITIAL_MARKET_CATALOGUE[market][planId].name, currency: market === 'in' ? 'INR' : 'ZAR', priceMinor, photoQuota, videoQuota, maxPhotoSizeBytes, maxVideoSizeBytes, retentionDays, zipEnabled: req.body.zipEnabled === undefined ? current.zipEnabled !== false : req.body.zipEnabled === true, registryEnabled: req.body.registryEnabled === undefined ? current.registryEnabled !== false : req.body.registryEnabled === true, enabled: req.body.enabled === true, promotionalPriceMinor: req.body.promotionalPriceMinor === '' ? null : (req.body.promotionalPriceMinor === undefined ? (current.promotionalPriceMinor ?? null) : Number(req.body.promotionalPriceMinor)), updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     await db.collection('commercial_catalogue_audit').add({ market, planId, actorId: req.user.uid, before: before.exists ? before.data() : null, after: { priceMinor, photoQuota, videoQuota, maxFileSizeBytes, retentionDays }, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     res.json({ market, planId, success: true });
   } catch (error) { console.error('Catalogue update error:', error.message); sendInternalError(res, 'Unable to update catalogue'); }

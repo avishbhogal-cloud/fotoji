@@ -1939,7 +1939,7 @@
     event.preventDefault();
     const market = document.getElementById('retailMarket').value;
     const plan = document.getElementById('retailPlan').value;
-    const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${plan}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ priceMinor: Number(document.getElementById('retailPrice').value), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: 0, maxFileSizeBytes: 52428800, retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked }) });
+    const current = await (await fetch(`${BACKEND}/api/admin/catalogue`, { headers: await adminHeaders() })).json(); const existing = (current.plans || []).find(p => p.market === market && p.id === plan) || {}; const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${plan}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ priceMinor: Number(document.getElementById('retailPrice').value), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: Number(existing.videoQuota ?? 1), maxPhotoSizeBytes: Number(existing.maxPhotoSizeBytes || 10485760), maxVideoSizeBytes: Number(existing.maxVideoSizeBytes || 26214400), retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked }) });
     const data = await response.json(); alert(response.ok ? 'Retail catalogue saved.' : (data.error || 'Unable to save catalogue'));
   }
 
