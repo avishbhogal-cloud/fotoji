@@ -1525,6 +1525,13 @@ function razorpayWebhookSignature(rawBody) {
   return crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET || '').update(rawBody).digest('hex');
 }
 
+async function confirmRazorpayCapture(order, paymentId) {
+  const response = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}` }, signal: AbortSignal.timeout(10000) });
+  if (!response.ok) return false;
+  const payment = await response.json();
+  return payment.order_id === order.id && payment.amount === order.amountPaise && payment.currency === 'INR' && payment.status === 'captured';
+}
+
 async function activateRazorpayOrder(order, paymentId, req) {
   const orderRef = db.collection('razorpay_orders').doc(order.id);
   const paymentRef = db.collection('payments').doc(`rzp_${order.id}`);
@@ -1570,7 +1577,7 @@ app.post('/api/razorpay/verify', paymentStatusLimiter, async (req, res) => {
   if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
   const orderId = normalizePaymentId(req.body.orderId); const paymentId = normalizePaymentId(req.body.paymentId); const signature = String(req.body.signature || '');
   if (!orderId || !paymentId || !/^[a-f0-9]{64}$/.test(signature)) return res.status(400).json({ error: 'Invalid payment verification' });
-  try { const ref = db.collection('razorpay_orders').doc(orderId); const snap = await ref.get(); if (!snap.exists || snap.data().status !== 'pending') return res.status(409).json({ error: 'Payment order unavailable' }); if (!timingSafeTextEqual(signature, razorpaySignature(orderId, paymentId))) return res.status(400).json({ error: 'Invalid payment signature' }); const eventId = await activateRazorpayOrder(snap.data(), paymentId, req); res.json({ status: 'completed', eventId }); }
+  try { const ref = db.collection('razorpay_orders').doc(orderId); const snap = await ref.get(); if (!snap.exists || snap.data().status !== 'pending') return res.status(409).json({ error: 'Payment order unavailable' }); if (!timingSafeTextEqual(signature, razorpaySignature(orderId, paymentId))) return res.status(400).json({ error: 'Invalid payment signature' }); if (!(await confirmRazorpayCapture(snap.data(), paymentId))) return res.status(402).json({ error: 'Payment was not captured' }); const eventId = await activateRazorpayOrder(snap.data(), paymentId, req); res.json({ status: 'completed', eventId }); }
   catch (error) { console.error('Razorpay verification error:', error.message); sendInternalError(res, 'Unable to verify payment'); }
 });
 
@@ -1578,7 +1585,7 @@ app.post('/api/razorpay/webhook', async (req, res) => {
   if (!razorpayReady()) return res.status(503).send('Razorpay is not configured');
   const supplied = String(req.headers['x-razorpay-signature'] || ''); const raw = req.rawBody || Buffer.from('');
   if (!supplied || !timingSafeTextEqual(supplied, razorpayWebhookSignature(raw))) return res.status(400).send('Invalid signature');
-  try { const body = JSON.parse(raw.toString('utf8')); const payment = body.payload?.payment?.entity; if (!payment?.order_id || body.event !== 'payment.captured') return res.status(200).send('OK'); const ref = db.collection('razorpay_orders').doc(normalizePaymentId(payment.order_id)); const snap = await ref.get(); if (!snap.exists) return res.status(404).send('Unknown order'); if (snap.data().status === 'completed') return res.status(200).send('OK'); await activateRazorpayOrder(snap.data(), normalizePaymentId(payment.id), req); return res.status(200).send('OK'); }
+  try { const body = JSON.parse(raw.toString('utf8')); const payment = body.payload?.payment?.entity; if (!payment?.order_id || body.event !== 'payment.captured') return res.status(200).send('OK'); const ref = db.collection('razorpay_orders').doc(normalizePaymentId(payment.order_id)); const snap = await ref.get(); if (!snap.exists) return res.status(404).send('Unknown order'); if (snap.data().status === 'completed') return res.status(200).send('OK'); if (payment.amount !== snap.data().amountPaise || payment.currency !== 'INR' || payment.status !== 'captured') return res.status(400).send('Payment mismatch'); await activateRazorpayOrder(snap.data(), normalizePaymentId(payment.id), req); return res.status(200).send('OK'); }
   catch (error) { console.error('Razorpay webhook error:', error.message); return res.status(500).send('Webhook processing failed'); }
 });
 

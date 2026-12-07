@@ -29,6 +29,10 @@ const state = {
   guest_upload_invites: new Map(),
   pending_payments: new Map(),
   razorpay_orders: new Map(),
+  payment_activation: new Map([
+    ['in_retail', { enabled: true }],
+    ['za_retail', { enabled: true }]
+  ]),
   authUsers: new Map(),
   createdAuthUsers: 0,
   sentEmails: []
@@ -194,7 +198,14 @@ beforeEach(() => {
     if (Array.isArray(value)) value.length = 0;
   }
   state.createdAuthUsers = 0;
+  state.payment_activation.set('in_retail', { enabled: true });
+  state.payment_activation.set('za_retail', { enabled: true });
   global.fetch = async (url, options) => {
+    if (String(url).startsWith('https://api.razorpay.com/v1/payments/')) {
+      const paymentId = String(url).split('/').pop();
+      const orderId = paymentId === 'pay_test_456' ? 'order_test_456' : 'order_test_789';
+      return new Response(JSON.stringify({ order_id: orderId, amount: 250000, currency: 'INR', status: 'captured' }), { status: 200 });
+    }
     assert.equal(url, process.env.PAYFAST_VALIDATION_URL);
     assert.equal(options.method, 'POST');
     return new Response('VALID', { status: 200 });
@@ -228,7 +239,7 @@ test('Razorpay verification activates once and rejects tampered signatures', asy
 
 test('Razorpay webhook verifies raw-body signature and is idempotent', async () => {
   state.razorpay_orders.set('order_test_789', { id: 'order_test_789', email: 'buyer@example.com', eventName: 'Webhook Event', planId: 'event', amountPaise: 250000, photoQuota: 200, activeDays: 30, market: 'in', status: 'pending' });
-  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { order_id: 'order_test_789', id: 'pay_test_789' } } } });
+  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { order_id: 'order_test_789', id: 'pay_test_789', amount: 250000, currency: 'INR', status: 'captured' } } } });
   const signature = crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
   const response = await supertest(app).post('/api/razorpay/webhook').set('X-Razorpay-Signature', signature).set('Origin', 'https://www.fotoji.in').set('Content-Type', 'application/json').send(body);
   assert.equal(response.status, 200);
