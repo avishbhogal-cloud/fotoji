@@ -220,8 +220,19 @@ async function getCommercialPlan(market, planId) {
   } catch { return { ...fallback, market }; }
 }
 async function paymentChannelEnabled(market, channel) {
-  const configured = market === 'za' ? Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY) : Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
-  try { const doc = await db.collection('payment_activation').doc(`${market}_${channel}`).get(); if (doc.exists) return doc.data().enabled === true; return configured; } catch { return configured; }
+  try {
+    const doc = await db.collection('payment_activation').doc(`${market}_${channel}`).get();
+    return doc.exists && doc.data().enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+async function paymentChannelReady(market, channel) {
+  const configured = market === 'za'
+    ? Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PASSPHRASE && process.env.PAYFAST_PROCESS_URL && process.env.PAYFAST_VALIDATION_URL)
+    : Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
+  return configured && await paymentChannelEnabled(market, channel);
 }
 
 function safeExternalUrl(value) {
@@ -1542,7 +1553,7 @@ async function activateRazorpayOrder(order, paymentId, req) {
 
 app.post('/api/razorpay/orders', checkoutLimiter, async (req, res) => {
   if (requestMarket(req) !== 'in') return res.status(409).json({ error: 'Razorpay is only available for India' });
-  if (!(await paymentChannelEnabled('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
+  if (!(await paymentChannelReady('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
   if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
   const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && await razorpayPlan(planId);
   if (!email || !plan || eventName === null) return res.status(400).json({ error: 'Invalid checkout details' });
@@ -1662,7 +1673,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
   }
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  if (!(await paymentChannelEnabled('za', 'retail'))) return res.status(503).json({ error: merchantId && merchantKey ? 'South African checkout is not yet enabled' : 'Checkout is not configured' });
+  if (!(await paymentChannelReady('za', 'retail'))) return res.status(503).json({ error: merchantId && merchantKey ? 'South African checkout is not yet enabled' : 'Checkout is not configured' });
   if (!merchantId || !merchantKey || !FRONTEND_PUBLIC_URL || !BACKEND_PUBLIC_URL) {
     return res.status(503).json({ error: 'Checkout is not configured' });
   }
@@ -1966,9 +1977,11 @@ app.get('/api/check-payment/:paymentId', paymentStatusLimiter, requireAuth, asyn
 // server-side administrator check against the authenticated user's record.
 app.use('/api/admin', requireAuth, requireAdmin);
 
-app.get('/api/market-capabilities', (req, res) => {
+app.get('/api/market-capabilities', async (req, res) => {
   const market = requestMarket(req) || 'za';
-  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: market === 'in' ? 'razorpay' : 'payfast', checkoutEnabled: market === 'in' ? razorpayReady() : Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY) });
+  const provider = market === 'in' ? 'razorpay' : 'payfast';
+  const [retailEnabled, resellerEnabled] = await Promise.all([paymentChannelReady(market, 'retail'), paymentChannelReady(market, 'reseller')]);
+  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled, retailCheckoutEnabled: retailEnabled, resellerCheckoutEnabled: resellerEnabled });
 });
 
 app.get('/api/catalogue', async (req, res) => {
@@ -2141,13 +2154,13 @@ app.post('/api/partners/checkout', requireAuth, requireApprovedPartner, checkout
   if (!offer?.exists || offer.data().enabled !== true) return res.status(503).json({ error: 'Wholesale package is not approved' });
   const amount = calculateWholesalePrice(offer.data(), new Date(), 1); if (!Number.isInteger(amount) || amount < 1) return res.status(503).json({ error: 'Wholesale price is unavailable' });
   if (market === 'in') {
-    if (!(await paymentChannelEnabled('in', 'reseller'))) return res.status(503).json({ error: 'India partner checkout is not yet enabled' });
+    if (!(await paymentChannelReady('in', 'reseller'))) return res.status(503).json({ error: 'India partner checkout is not yet enabled' });
     if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
     try { const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { partnerId: req.user.uid, planId } }) }); const order = await response.json(); if (!response.ok || !order.id) return res.status(502).json({ error: 'Unable to create wholesale order' }); await db.collection('partner_checkouts').doc(order.id).create({ id: order.id, partnerId: req.user.uid, market, planId, amountMinor: amount, status: 'pending', createdAt: admin.firestore.FieldValue.serverTimestamp() }); return res.status(201).json({ provider: 'razorpay', orderId: order.id, amount, currency: 'INR', keyId: process.env.RAZORPAY_KEY_ID }); } catch (error) { console.error('Partner checkout error:', error.message); return sendInternalError(res, 'Unable to create wholesale order'); }
   }
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  if (!(await paymentChannelEnabled('za', 'reseller')) || !merchantId || !merchantKey || !BACKEND_PUBLIC_URL || !FRONTEND_PUBLIC_URL) return res.status(503).json({ error: 'South African wholesale checkout is not yet enabled' });
+  if (!(await paymentChannelReady('za', 'reseller')) || !merchantId || !merchantKey || !BACKEND_PUBLIC_URL || !FRONTEND_PUBLIC_URL) return res.status(503).json({ error: 'South African wholesale checkout is not yet enabled' });
   const checkoutId = `partner_${crypto.randomBytes(18).toString('base64url')}`;
   const capability = crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);

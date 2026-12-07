@@ -193,3 +193,12 @@ test('staging startup fails clearly when required environment is absent', () => 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing required staging environment variables/);
 });
+
+test('payment activation fails closed and separates retail/reseller capability', () => {
+  assert.match(server, /doc\.exists && doc\.data\(\)\.enabled === true/);
+  assert.match(server, /return false;/);
+  assert.match(server, /paymentChannelReady\('za', 'retail'\)/);
+  assert.match(server, /paymentChannelReady\('za', 'reseller'\)/);
+  assert.match(server, /retailCheckoutEnabled: retailEnabled/);
+  assert.match(server, /resellerCheckoutEnabled: resellerEnabled/);
+});
