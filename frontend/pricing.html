@@ -812,6 +812,7 @@
     const firebaseConfig = APP_CONFIG.firebase;
     const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
     const marketConfig = APP_CONFIG.markets[currentMarket];
+    let indiaAcceptanceCheckout = false;
     async function loadAuthoritativeCatalogue() {
       try {
         const response = await fetch(`${BACKEND_URL}/api/catalogue`, { headers: { Origin: window.location.origin } });
@@ -830,7 +831,8 @@
         const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
         const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
         const capability = await response.json();
-        if (currentMarket !== 'in' || !capability.checkoutEnabled) return;
+        indiaAcceptanceCheckout = currentMarket === 'in' && capability.checkoutEnabled === true;
+        if (!indiaAcceptanceCheckout) return;
         ['personal', 'event', 'pro'].forEach(plan => {
           const node = document.getElementById(`price-${plan}`); const amounts = { personal: 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
           const button = document.getElementById(`buy-${plan}`);
@@ -914,7 +916,7 @@
     function selectPlan(plan) {
       selectedPlan = plan;
       const symbol = marketConfig?.currencySymbol || 'R';
-      const labels = { free: 'Free', personal: `Personal – ${currentMarket === 'in' ? 'Available soon' : symbol + '150'}`, event: `Event – ${currentMarket === 'in' ? 'Available soon' : symbol + '250'}`, pro: `Pro – ${currentMarket === 'in' ? 'Available soon' : symbol + '500'}` };
+      const labels = { free: 'Free', personal: `Personal – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '499' : '150')}`, event: `Event – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '799' : '250')}`, pro: `Pro – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '1499' : '500')}` };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       renderAuthState();

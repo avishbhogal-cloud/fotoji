@@ -1519,9 +1519,9 @@ function razorpayReady() {
   return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
 }
 
-async function razorpayPlan(planId) {
+async function razorpayPlan(planId, allowDisabledAcceptance = false) {
   const catalogue = await getCommercialPlan('in', planId);
-  if (!catalogue || !catalogue.enabled || !Number.isSafeInteger(catalogue.priceMinor) || catalogue.priceMinor < 1) return null;
+  if (!catalogue || (!catalogue.enabled && !allowDisabledAcceptance) || !Number.isSafeInteger(catalogue.priceMinor) || catalogue.priceMinor < 1) return null;
   return { id: planId, amountPaise: catalogue.priceMinor, photoQuota: catalogue.photoQuota, activeDays: catalogue.retentionDays };
 }
 
@@ -1571,7 +1571,7 @@ app.post('/api/razorpay/orders', requireRazorpayAcceptanceAccount, checkoutLimit
   const acceptanceOverride = Boolean(process.env.RAZORPAY_ACCEPTANCE_UID && req.user?.uid === process.env.RAZORPAY_ACCEPTANCE_UID);
   if (!acceptanceOverride && !(await paymentChannelReady('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
   if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
-  const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && await razorpayPlan(planId);
+  const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && await razorpayPlan(planId, acceptanceOverride);
   if (!email || !plan || eventName === null) return res.status(400).json({ error: 'Invalid checkout details' });
   try {
     const response = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: plan.amountPaise, currency: 'INR', receipt: crypto.randomBytes(16).toString('hex'), notes: { plan: planId, email } }), signal: AbortSignal.timeout(10000) });
