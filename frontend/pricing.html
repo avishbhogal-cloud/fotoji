@@ -1001,7 +1001,8 @@
       btn.textContent = 'Preparing secure checkout...';
       try {
         if (currentMarket === 'in') {
-          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin }, body: JSON.stringify({ email, plan, eventName }) });
+          const idToken = firebase.auth().currentUser ? await firebase.auth().currentUser.getIdToken() : null;
+          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}), Origin: window.location.origin }, body: JSON.stringify({ email, plan, eventName }) });
           const order = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(order.error || 'India checkout is unavailable');
           const razorpay = new Razorpay({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Fotoji', description: `Fotoji ${plan} plan`, prefill: { email }, handler: async payment => {

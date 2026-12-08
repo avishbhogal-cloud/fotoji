@@ -536,6 +536,14 @@ async function requireAuth(req, res, next) {
   }
 }
 
+async function requireRazorpayAcceptanceAccount(req, res, next) {
+  if (!process.env.RAZORPAY_ACCEPTANCE_UID) return next();
+  return requireAuth(req, res, () => {
+    if (req.user.uid !== process.env.RAZORPAY_ACCEPTANCE_UID) return res.status(403).json({ error: 'Checkout is restricted to the authorised acceptance account' });
+    next();
+  });
+}
+
 async function requireAdmin(req, res, next) {
   try {
     const userDoc = await db.collection('users').doc(req.user.uid).get();
@@ -1558,9 +1566,10 @@ async function activateRazorpayOrder(order, paymentId, req) {
   return eventId;
 }
 
-app.post('/api/razorpay/orders', checkoutLimiter, async (req, res) => {
+app.post('/api/razorpay/orders', requireRazorpayAcceptanceAccount, checkoutLimiter, async (req, res) => {
   if (requestMarket(req) !== 'in') return res.status(409).json({ error: 'Razorpay is only available for India' });
-  if (!(await paymentChannelReady('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
+  const acceptanceOverride = Boolean(process.env.RAZORPAY_ACCEPTANCE_UID && req.user?.uid === process.env.RAZORPAY_ACCEPTANCE_UID);
+  if (!acceptanceOverride && !(await paymentChannelReady('in', 'retail'))) return res.status(503).json({ error: 'India checkout is not yet enabled' });
   if (!razorpayReady()) return res.status(503).json({ error: 'India checkout is not configured' });
   const email = normalizeEmail(req.body.email); const planId = normalizePlan(req.body.plan, CANONICAL_PAID_PLANS); const eventName = normalizeText(req.body.eventName, 120); const plan = planId && await razorpayPlan(planId);
   if (!email || !plan || eventName === null) return res.status(400).json({ error: 'Invalid checkout details' });
