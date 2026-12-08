@@ -1997,7 +1997,11 @@ app.get('/api/market-capabilities', async (req, res) => {
   const market = requestMarket(req) || 'za';
   const provider = market === 'in' ? 'razorpay' : 'payfast';
   const [retailEnabled, resellerEnabled] = await Promise.all([paymentChannelReady(market, 'retail'), paymentChannelReady(market, 'reseller')]);
-  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled, retailCheckoutEnabled: retailEnabled, resellerCheckoutEnabled: resellerEnabled });
+  let acceptanceRetail = false;
+  if (market === 'in' && process.env.RAZORPAY_ACCEPTANCE_UID && String(req.headers.authorization || '').startsWith('Bearer ')) {
+    try { const token = await admin.auth().verifyIdToken(String(req.headers.authorization).slice(7)); acceptanceRetail = token.uid === process.env.RAZORPAY_ACCEPTANCE_UID; } catch { acceptanceRetail = false; }
+  }
+  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled || acceptanceRetail, retailCheckoutEnabled: retailEnabled || acceptanceRetail, resellerCheckoutEnabled: resellerEnabled });
 });
 
 app.get('/api/catalogue', async (req, res) => {

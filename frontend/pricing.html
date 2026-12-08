@@ -827,11 +827,12 @@
     }
     async function configurePaymentCapability() {
       try {
-        const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin } });
+        const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+        const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
         const capability = await response.json();
         if (currentMarket !== 'in' || !capability.checkoutEnabled) return;
         ['personal', 'event', 'pro'].forEach(plan => {
-          const node = document.getElementById(`price-${plan}`); if (node) node.textContent = `${marketConfig.currencySymbol}${plan === 'personal' ? '—' : '—'}`;
+          const node = document.getElementById(`price-${plan}`); const amounts = { personal: 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
           const button = document.getElementById(`buy-${plan}`);
           if (button) { button.textContent = 'Choose plan'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
         });
@@ -848,7 +849,6 @@
       });
     }
 
-    configurePaymentCapability();
     loadAuthoritativeCatalogue();
 
     firebase.initializeApp(firebaseConfig);
@@ -939,7 +939,7 @@
 
     window.addEventListener('DOMContentLoaded', handleUrlPlan);
 
-    auth.onAuthStateChanged(renderAuthState);
+    auth.onAuthStateChanged(user => { renderAuthState(user); configurePaymentCapability(); });
 
     document.getElementById('registerBtn').addEventListener('click', async () => {
       const email = (authenticatedUser?.email || document.getElementById('email').value).trim();
