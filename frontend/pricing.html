@@ -838,6 +838,8 @@
           const button = document.getElementById(`buy-${plan}`);
           if (button) { button.textContent = 'Choose plan'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
         });
+        const badge = document.getElementById('selectedPlanBadge');
+        if (badge && selectedPlan && selectedPlan !== 'free') badge.textContent = `Selected: ${selectedPlan === 'personal' ? 'Personal – ₹499' : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499'}`;
       } catch (error) { console.warn('Payment capability unavailable'); }
     }
 
