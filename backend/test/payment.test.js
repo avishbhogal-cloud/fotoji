@@ -219,7 +219,10 @@ test('Razorpay order creation is server-priced and market-bound', async () => {
     assert.equal(url, 'https://api.razorpay.com/v1/orders');
     assert.match(options.headers.Authorization, /^Basic /);
     const payload = JSON.parse(options.body);
-    assert.deepEqual(payload.customer, { name: 'Asha Bhogal', email: 'buyer@example.com' });
+    assert.deepEqual(payload.customer_details, { name: 'Asha Bhogal' });
+    assert.equal(payload.customer, undefined);
+    assert.deepEqual(payload.notes, { description: 'Digital event photo sharing service' });
+    assert.equal(payload.customer_id, undefined);
     assert.equal(payload.amount, 250000);
     assert.equal(payload.currency, 'INR');
     assert.match(payload.receipt, /^[a-f0-9]{32}$/);
