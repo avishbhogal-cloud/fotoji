@@ -731,7 +731,7 @@
 
       <!-- Trust Badges -->
       <div class="trust-badges">
-        <div class="trust-badge"><i class="fas fa-lock"></i> Secure Payments via Payfast</div>
+        <div class="trust-badge"><i class="fas fa-lock"></i> Secure Payments via Razorpay</div>
         <div class="trust-badge"><i class="fas fa-shield-alt"></i> Firebase Protected Storage</div>
         <div class="trust-badge"><i class="fas fa-headset"></i> Friendly Support</div>
         <div class="trust-badge"><i class="fas fa-bolt"></i> Instant Setup</div>
@@ -896,7 +896,9 @@
         passwordInput.value = '';
         passwordField.hidden = true;
         authHeading.textContent = 'Create a new event';
-        authDescription.textContent = 'You are signed in. Add an event name to create your event.';
+        authDescription.textContent = "You're signed in. Confirm your details and enter your event name to continue.";
+        fullNameInput.hidden = false;
+        fullNameInput.style.removeProperty('display');
         registerButton.textContent = 'Create Event';
         loginButton.hidden = true;
         const badge = document.getElementById('selectedPlanBadge');
@@ -915,6 +917,8 @@
       passwordField.hidden = false;
       authHeading.textContent = 'Login / Register';
       authDescription.textContent = 'Create your account or log in to access your event dashboard';
+      fullNameInput.hidden = false;
+      fullNameInput.style.removeProperty('display');
       registerButton.textContent = 'Register & Pay';
       loginButton.hidden = false;
     }
