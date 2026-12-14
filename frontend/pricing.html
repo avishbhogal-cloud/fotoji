@@ -747,6 +747,8 @@
         <h2 id="authHeading">Login / Register</h2>
         <p id="authDescription">Create your account or log in to access your event dashboard</p>
         <div id="authMsg" class="auth-msg"></div>
+        <label class="auth-label" for="fullName">Full Name</label>
+        <input type="text" id="fullName" class="auth-input" maxlength="120" autocomplete="name" placeholder="Your full name" />
         <label class="auth-label">Email Address</label>
         <input type="email" id="email" class="auth-input" required placeholder="you@example.com" />
         <div id="passwordField">
@@ -875,6 +877,7 @@
       authenticatedUser = user || null;
       const authNavLink = document.getElementById('authNavLink');
       const emailInput = document.getElementById('email');
+      const fullNameInput = document.getElementById('fullName');
       const passwordInput = document.getElementById('password');
       const registerButton = document.getElementById('registerBtn');
       const passwordField = document.getElementById('passwordField');
@@ -886,6 +889,7 @@
         authNavLink.textContent = 'Dashboard';
         authNavLink.href = 'dashboard.html';
         emailInput.value = authenticatedUser.email || '';
+        if (authenticatedUser.displayName && !fullNameInput.value.trim()) fullNameInput.value = authenticatedUser.displayName;
         emailInput.readOnly = true;
         emailInput.setAttribute('aria-readonly', 'true');
         passwordInput.required = false;
@@ -947,6 +951,7 @@
 
     document.getElementById('registerBtn').addEventListener('click', async () => {
       const email = (authenticatedUser?.email || document.getElementById('email').value).trim();
+      const customerName = document.getElementById('fullName').value.trim();
       const password = document.getElementById('password').value;
       const eventName = document.getElementById('eventName').value.trim();
       const btn = document.getElementById('registerBtn');
@@ -954,6 +959,8 @@
       if (!email) { showMsg('Please enter your email.', 'error'); return; }
 
       const plan = selectedPlan;
+
+      if (plan !== 'free' && !customerName) { showMsg('Please enter your full name.', 'error'); return; }
 
       if (plan === 'free') {
         if (authenticatedUser) {
@@ -1006,10 +1013,10 @@
       try {
         if (currentMarket === 'in') {
           const idToken = firebase.auth().currentUser ? await firebase.auth().currentUser.getIdToken() : null;
-          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}), Origin: window.location.origin }, body: JSON.stringify({ email, plan, eventName }) });
+          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}), Origin: window.location.origin }, body: JSON.stringify({ email, customerName, plan, eventName }) });
           const order = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(order.error || 'India checkout is unavailable');
-          const razorpay = new Razorpay({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Fotoji', description: `Fotoji ${plan} plan`, prefill: { email }, handler: async payment => {
+          const razorpay = new Razorpay({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Fotoji', description: `Fotoji ${plan} plan`, prefill: { name: customerName, email }, handler: async payment => {
             const verified = await fetch(`${BACKEND_URL}/api/razorpay/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin }, body: JSON.stringify({ orderId: payment.razorpay_order_id, paymentId: payment.razorpay_payment_id, signature: payment.razorpay_signature }) });
             const result = await verified.json().catch(() => ({})); if (!verified.ok) throw new Error(result.error || 'Payment verification failed'); window.location.href = `dashboard.html?event=${encodeURIComponent(result.eventId)}`;
           }}); razorpay.on('payment.failed', () => showMsg('Payment was not completed. No event was activated.', 'error')); razorpay.open(); btn.disabled = false; btn.textContent = 'Register & Pay'; return;

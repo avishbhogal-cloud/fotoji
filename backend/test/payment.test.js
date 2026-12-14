@@ -218,12 +218,28 @@ test('Razorpay order creation is server-priced and market-bound', async () => {
   global.fetch = async (url, options) => {
     assert.equal(url, 'https://api.razorpay.com/v1/orders');
     assert.match(options.headers.Authorization, /^Basic /);
+    const payload = JSON.parse(options.body);
+    assert.deepEqual(payload.customer, { name: 'Asha Bhogal', email: 'buyer@example.com' });
+    assert.equal(payload.amount, 250000);
+    assert.equal(payload.currency, 'INR');
+    assert.match(payload.receipt, /^[a-f0-9]{32}$/);
     return new Response(JSON.stringify({ id: 'order_test_123', amount: 250000, currency: 'INR' }), { status: 200 });
   };
-  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', plan: 'event', amount: 1 });
+  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', customerName: '  Asha   Bhogal  ', plan: 'event', amount: 1 });
   assert.equal(response.status, 201);
   assert.equal(response.body.amount, 250000);
   assert.equal(state.razorpay_orders.get('order_test_123').market, 'in');
+});
+
+test('Razorpay order rejects a missing or whitespace-only customer name before provider call', async () => {
+  let providerCalled = false;
+  global.fetch = async () => { providerCalled = true; throw new Error('provider must not be called'); };
+  for (const customerName of ['', '   \t']) {
+    const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', customerName, plan: 'event', eventName: 'India Event' });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'Customer name is required');
+  }
+  assert.equal(providerCalled, false);
 });
 
 test('Razorpay verification activates once and rejects tampered signatures', async () => {
