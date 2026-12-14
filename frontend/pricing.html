@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pricing - Fotoji</title>
+  <meta name="fotoji-build" content="paid-checkout-state-2026-12-14-1" />
   <link rel="icon" type="image/x-icon" href="images/fav-icon.jpeg">
   <link rel="stylesheet" href="design-system.css?v=2">
   <link
@@ -814,7 +815,9 @@
     const firebaseConfig = APP_CONFIG.firebase;
     const currentMarket = window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za';
     const marketConfig = APP_CONFIG.markets[currentMarket];
+    const FOTOJI_BUILD_ID = 'paid-checkout-state-2026-12-14-1';
     let indiaAcceptanceCheckout = false;
+    let paymentCapabilityResolved = false;
     async function loadAuthoritativeCatalogue() {
       try {
         const response = await fetch(`${BACKEND_URL}/api/catalogue`, { headers: { Origin: window.location.origin } });
@@ -834,7 +837,7 @@
         const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
         const capability = await response.json();
         indiaAcceptanceCheckout = currentMarket === 'in' && capability.checkoutEnabled === true;
-        if (!indiaAcceptanceCheckout) return;
+        paymentCapabilityResolved = true;
         ['personal', 'event', 'pro'].forEach(plan => {
           const node = document.getElementById(`price-${plan}`); const amounts = { personal: 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
           const button = document.getElementById(`buy-${plan}`);
@@ -842,7 +845,8 @@
         });
         const badge = document.getElementById('selectedPlanBadge');
         if (badge && selectedPlan && selectedPlan !== 'free') badge.textContent = `Selected: ${selectedPlan === 'personal' ? 'Personal – ₹499' : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499'}`;
-      } catch (error) { console.warn('Payment capability unavailable'); }
+        renderCheckoutState();
+      } catch (error) { paymentCapabilityResolved = true; renderCheckoutState(); console.warn('Payment capability unavailable'); }
     }
 
     if (currentMarket === 'in') {
@@ -899,12 +903,12 @@
         authDescription.textContent = "You're signed in. Confirm your details and enter your event name to continue.";
         fullNameInput.hidden = false;
         fullNameInput.style.removeProperty('display');
-        registerButton.textContent = 'Create Event';
         loginButton.hidden = true;
         const badge = document.getElementById('selectedPlanBadge');
         if (badge && !badge.textContent.startsWith('Selected:')) {
           badge.textContent = 'Logged in as ' + authenticatedUser.email;
         }
+        renderCheckoutState();
         return;
       }
 
@@ -919,8 +923,23 @@
       authDescription.textContent = 'Create your account or log in to access your event dashboard';
       fullNameInput.hidden = false;
       fullNameInput.style.removeProperty('display');
-      registerButton.textContent = 'Register & Pay';
       loginButton.hidden = false;
+      renderCheckoutState();
+    }
+
+    function renderCheckoutState() {
+      const button = document.getElementById('registerBtn');
+      const badge = document.getElementById('selectedPlanBadge');
+      if (!button) return;
+      const paid = selectedPlan !== 'free';
+      const indiaUnavailable = currentMarket === 'in' && paid && (!paymentCapabilityResolved || !indiaAcceptanceCheckout);
+      button.textContent = paid ? 'Register & Pay' : (authenticatedUser ? 'Create Event' : 'Register & Pay');
+      button.disabled = indiaUnavailable;
+      button.setAttribute('aria-disabled', String(indiaUnavailable));
+      if (paid && indiaUnavailable && badge) {
+        const label = selectedPlan === 'personal' ? 'Personal – ₹499' : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499';
+        badge.textContent = `Selected: ${label} — checkout unavailable`;
+      }
     }
 
     function selectPlan(plan) {
@@ -930,6 +949,7 @@
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       renderAuthState();
+      renderCheckoutState();
       document.getElementById('auth-section').scrollIntoView({ behavior: 'smooth' });
     }
 
@@ -963,6 +983,12 @@
       if (!email) { showMsg('Please enter your email.', 'error'); return; }
 
       const plan = selectedPlan;
+
+      if (plan !== 'free' && currentMarket === 'in' && (!paymentCapabilityResolved || !indiaAcceptanceCheckout)) {
+        showMsg('India checkout is currently unavailable. Your selected package has not been changed.', 'error');
+        renderCheckoutState();
+        return;
+      }
 
       if (plan !== 'free' && !customerName) { showMsg('Please enter your full name.', 'error'); return; }
 
