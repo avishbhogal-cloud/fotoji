@@ -794,6 +794,7 @@
           <button class="qr-btn primary" id="downloadQrBtn" onclick="downloadQR()" disabled><i class="fas fa-download"></i> Download QR</button>
           <button class="qr-btn secondary" id="copyLinkBtn" onclick="copyLink()" disabled><i class="fas fa-copy"></i> Copy Link</button>
           <button class="qr-btn secondary" id="shareLinkBtn" onclick="shareLink()" disabled><i class="fas fa-share-alt"></i> Share</button>
+          <button class="qr-btn secondary" id="whatsappLinkBtn" onclick="shareOnWhatsApp()" disabled><i class="fab fa-whatsapp"></i> WhatsApp</button>
           <button class="qr-btn secondary" onclick="rotateInvite()"><i class="fas fa-sync-alt"></i> Create / Rotate</button>
           <button class="qr-btn secondary" id="revokeInviteBtn" onclick="revokeInvite()" disabled><i class="fas fa-ban"></i> Revoke</button>
         </div>
@@ -1295,7 +1296,7 @@
     }
 
     function updateQrControls(usable) {
-      for (const id of ['downloadQrBtn', 'copyLinkBtn', 'shareLinkBtn']) {
+      for (const id of ['downloadQrBtn', 'copyLinkBtn', 'shareLinkBtn', 'whatsappLinkBtn']) {
         const button = document.getElementById(id);
         if (button) button.disabled = !usable;
       }
@@ -1355,6 +1356,13 @@
       if (!link) return alert('Create or rotate an invite first.');
       if (navigator.share) await navigator.share({ title: 'Guest upload link', url: link });
       else await copyLink();
+    }
+
+    function shareOnWhatsApp() {
+      const link = document.getElementById('uploadLink')?.textContent?.trim();
+      if (!link) return;
+      const message = encodeURIComponent(`Upload your event photos and videos to Fotoji: ${link}`);
+      window.open(`https://wa.me/?text=${message}`, '_blank', 'noopener,noreferrer');
     }
 
     async function saveEventName() {
