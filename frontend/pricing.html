@@ -696,7 +696,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" id="buy-personal" class="price-cta" onclick="selectPlan('personal')">Choose Plan</a>
+          <a href="#auth-section" id="buy-personal" class="price-cta" onclick="selectPlan('personal')">Select Package</a>
         </div>
 
         <!-- Event -->
@@ -711,7 +711,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" id="buy-event" class="price-cta" onclick="selectPlan('event')">Choose Plan</a>
+          <a href="#auth-section" id="buy-event" class="price-cta" onclick="selectPlan('event')">Select Package</a>
         </div>
 
         <!-- Pro -->
@@ -725,7 +725,7 @@
             <li><i class="fas fa-check"></i> Download ZIP</li>
             <li><i class="fas fa-check"></i> 30-day access to download images</li>
           </ul>
-          <a href="#auth-section" id="buy-pro" class="price-cta" onclick="selectPlan('pro')">Choose Plan</a>
+          <a href="#auth-section" id="buy-pro" class="price-cta" onclick="selectPlan('pro')">Select Package</a>
         </div>
 
       </div>
@@ -839,7 +839,7 @@
           const node = document.getElementById(`price-${plan.id}`);
           if (node) node.firstChild.textContent = `${marketConfig.currencySymbol}${(Number(plan.priceMinor || 0) / 100).toFixed(0)} `;
           const button = document.getElementById(`buy-${plan.id}`);
-          if (button && plan.id !== 'free' && plan.enabled === false) { button.textContent = 'Available soon'; button.setAttribute('aria-disabled', 'true'); button.onclick = event => event.preventDefault(); }
+          if (button && plan.id !== 'free') { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan.id); }
         });
       } catch (error) { console.warn('Catalogue unavailable'); }
     }
@@ -853,7 +853,7 @@
         ['personal', 'event', 'pro'].forEach(plan => {
           const node = document.getElementById(`price-${plan}`); const amounts = { personal: 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
           const button = document.getElementById(`buy-${plan}`);
-          if (button) { button.textContent = 'Choose plan'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
+          if (button) { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
         });
         const badge = document.getElementById('selectedPlanBadge');
         if (badge && selectedPlan && selectedPlan !== 'free') badge.textContent = `Selected: ${selectedPlan === 'personal' ? 'Personal – ₹499' : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499'}`;
@@ -864,10 +864,8 @@
     if (currentMarket === 'in') {
       document.getElementById('price-free').firstChild.textContent = '₹0 ';
       ['personal', 'event', 'pro'].forEach(plan => {
-        const node = document.getElementById(`price-${plan}`);
-        if (node) node.replaceChildren(document.createTextNode('Available soon'));
         const button = document.getElementById(`buy-${plan}`);
-        if (button) { button.textContent = 'Coming soon'; button.removeAttribute('href'); button.setAttribute('aria-disabled', 'true'); button.onclick = event => event.preventDefault(); }
+        if (button) { button.textContent = 'Select Package'; button.setAttribute('href', '#auth-section'); button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
       });
     }
 
@@ -961,7 +959,7 @@
     function selectPlan(plan) {
       selectedPlan = plan;
       const symbol = marketConfig?.currencySymbol || 'R';
-      const labels = { free: 'Free', personal: `Personal – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '499' : '150')}`, event: `Event – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '799' : '250')}`, pro: `Pro – ${currentMarket === 'in' && !indiaAcceptanceCheckout ? 'Available soon' : symbol + (currentMarket === 'in' ? '1499' : '500')}` };
+      const labels = { free: 'Free', personal: `Personal – ${symbol + (currentMarket === 'in' ? '499' : '150')}`, event: `Event – ${symbol + (currentMarket === 'in' ? '799' : '250')}`, pro: `Pro – ${symbol + (currentMarket === 'in' ? '1499' : '500')}` };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       renderAuthState();
