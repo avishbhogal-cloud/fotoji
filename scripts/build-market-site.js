@@ -15,6 +15,12 @@ for (const market of names) {
   const cfg = markets[market];
   const out = path.join(root, 'dist', market);
   fs.mkdirSync(out, { recursive: true });
+  for (const entry of fs.readdirSync(path.join(root, 'frontend'), { withFileTypes: true })) {
+    if (['index.html', 'index-in.html', 'index-za.html', 'market-template.html', '.firebaserc'].includes(entry.name) || entry.name.endsWith('.before-fotoji')) continue;
+    const source = path.join(root, 'frontend', entry.name);
+    const target = path.join(out, entry.name);
+    fs.cpSync(source, target, { recursive: true, force: true });
+  }
   const html = template.replaceAll('{{LANG}}', cfg.lang).replaceAll('{{COUNTRY}}', cfg.country).replaceAll('{{DOMAIN}}', cfg.domain).replaceAll('{{CANONICAL}}', `https://${cfg.domain}/`).replaceAll('{{TITLE}}', cfg.title).replaceAll('{{DESCRIPTION}}', cfg.description).replaceAll('{{PRICES}}', cfg.prices).replaceAll('{{MARKET}}', market);
   fs.writeFileSync(path.join(out, 'index.html'), html);
   fs.writeFileSync(path.join(out, 'market.json'), JSON.stringify({ market, domain: cfg.domain, currency: market === 'in' ? 'INR' : 'ZAR', canonical: `https://${cfg.domain}/` }, null, 2) + '\n');
