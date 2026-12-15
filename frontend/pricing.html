@@ -758,7 +758,10 @@
           <label class="auth-label" for="city">City</label>
           <input type="text" id="city" class="auth-input" maxlength="50" autocomplete="address-level2" placeholder="City" />
           <label class="auth-label" for="state">State</label>
-          <input type="text" id="state" class="auth-input" maxlength="50" autocomplete="address-level1" placeholder="State" />
+          <select id="state" class="auth-input" autocomplete="address-level1">
+            <option value="">Select your state</option>
+            <option>Andhra Pradesh</option><option>Arunachal Pradesh</option><option>Assam</option><option>Bihar</option><option>Chhattisgarh</option><option>Goa</option><option>Gujarat</option><option>Haryana</option><option>Himachal Pradesh</option><option>Jharkhand</option><option>Karnataka</option><option>Kerala</option><option>Madhya Pradesh</option><option>Maharashtra</option><option>Manipur</option><option>Meghalaya</option><option>Mizoram</option><option>Nagaland</option><option>Odisha</option><option>Punjab</option><option>Rajasthan</option><option>Sikkim</option><option>Tamil Nadu</option><option>Telangana</option><option>Tripura</option><option>Uttar Pradesh</option><option>Uttarakhand</option><option>West Bengal</option><option>Delhi</option><option>Jammu and Kashmir</option><option>Ladakh</option><option>Puducherry</option>
+          </select>
           <label class="auth-label" for="zipcode">PIN code</label>
           <input type="text" id="zipcode" class="auth-input" inputmode="numeric" maxlength="6" autocomplete="postal-code" placeholder="6-digit PIN code" />
         </div>
@@ -770,7 +773,7 @@
             placeholder="Min. 6 characters" />
         </div>
         <label class="auth-label">Event Name</label>
-        <input type="text" id="eventName" class="auth-input" maxlength="120" placeholder="e.g. Thabo's 30th Birthday" />
+        <input type="text" id="eventName" class="auth-input" maxlength="120" placeholder="e.g. Your wedding celebration" />
         <p id="selectedPlanBadge"></p>
         <button id="registerBtn" class="btn-register">Register &amp; Pay</button>
         <button id="loginBtn" class="btn-login-existing">Login to Existing Account</button>
