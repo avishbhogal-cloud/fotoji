@@ -4,6 +4,7 @@
     apiBaseUrl: 'http://localhost:3000',
     publicSiteUrl: 'http://localhost:5000',
     analyticsId: '',
+    metaPixelId: '',
     useFirebaseEmulators: true,
     firebase: {
       apiKey: 'demo-api-key',
@@ -89,4 +90,14 @@
     global.gtag('config', config.analyticsId);
   };
   global.loadFotojiAnalytics();
+  if (global.document && !analyticsConsent() && !global.document.getElementById('fotoji-consent-banner')) {
+    const banner = global.document.createElement('aside');
+    banner.id = 'fotoji-consent-banner';
+    banner.setAttribute('role', 'dialog');
+    banner.innerHTML = '<span>We use optional analytics to improve Fotoji. You can accept or decline.</span><button type="button" data-consent="accept">Accept</button><button type="button" data-consent="decline">Decline</button>';
+    banner.style.cssText = 'position:fixed;left:1rem;right:1rem;bottom:1rem;z-index:10000;padding:1rem;background:#172033;color:#fff;border-radius:12px;display:flex;gap:.75rem;align-items:center;justify-content:center;flex-wrap:wrap;font:14px system-ui';
+    banner.querySelector('[data-consent="accept"]').onclick = () => { global.setAnalyticsConsent(true); banner.remove(); };
+    banner.querySelector('[data-consent="decline"]').onclick = () => { global.setAnalyticsConsent(false); banner.remove(); };
+    global.document.body.appendChild(banner);
+  }
 })(window);
