@@ -49,13 +49,36 @@
     let canonical = global.document.querySelector('link[rel="canonical"]');
     if (!canonical) { canonical = global.document.createElement('link'); canonical.rel = 'canonical'; global.document.head.appendChild(canonical); }
     canonical.href = `https://${marketConfig.publicDomain}${global.location.pathname}`;
+    const setMeta = (property, content) => {
+      let node = global.document.querySelector(`meta[property="${property}"]`);
+      if (!node) { node = global.document.createElement('meta'); node.setAttribute('property', property); global.document.head.appendChild(node); }
+      node.setAttribute('content', content);
+    };
+    setMeta('og:title', `${marketConfig.country} event photo galleries | Fotoji`);
+    setMeta('og:description', `Collect every guest photo and video in one private ${marketConfig.country} event gallery.`);
+    setMeta('og:url', canonical.href);
+    setMeta('og:type', 'website');
+    setMeta('og:site_name', 'Fotoji');
+    let structured = global.document.getElementById('fotoji-market-schema');
+    if (!structured) { structured = global.document.createElement('script'); structured.id = 'fotoji-market-schema'; structured.type = 'application/ld+json'; global.document.head.appendChild(structured); }
+    structured.textContent = JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Fotoji', url: canonical.href, inLanguage: marketConfig.locale, areaServed: marketConfig.country });
   }
   global.configureFirebaseEmulators = function configureFirebaseEmulators(auth, db) {
     if (!config.useFirebaseEmulators) return;
     if (auth?.useEmulator) auth.useEmulator('http://127.0.0.1:9099');
     if (db?.useEmulator) db.useEmulator('127.0.0.1', 8080);
   };
-  if (config.analyticsId && /^G-[A-Z0-9]+$/.test(config.analyticsId)) {
+  const analyticsConsent = () => global.localStorage?.getItem('fotoji-analytics-consent') === 'granted';
+  global.setAnalyticsConsent = function setAnalyticsConsent(granted) {
+    global.localStorage?.setItem('fotoji-analytics-consent', granted ? 'granted' : 'denied');
+    if (granted) global.loadFotojiAnalytics?.();
+  };
+  global.trackFotojiConversion = function trackFotojiConversion(eventName, params = {}) {
+    if (analyticsConsent() && typeof global.gtag === 'function') global.gtag('event', eventName, params);
+  };
+  global.loadFotojiAnalytics = function loadFotojiAnalytics() {
+    if (global.__fotojiAnalyticsLoaded || !config.analyticsId || !/^G-[A-Z0-9]+$/.test(config.analyticsId) || !analyticsConsent()) return;
+    global.__fotojiAnalyticsLoaded = true;
     const script = document.createElement('script');
     script.async = true;
     script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(config.analyticsId)}`;
@@ -64,5 +87,6 @@
     global.gtag = function gtag() { global.dataLayer.push(arguments); };
     global.gtag('js', new Date());
     global.gtag('config', config.analyticsId);
-  }
+  };
+  global.loadFotojiAnalytics();
 })(window);
