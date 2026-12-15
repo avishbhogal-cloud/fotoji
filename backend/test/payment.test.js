@@ -219,7 +219,7 @@ test('Razorpay order creation is server-priced and market-bound', async () => {
     assert.equal(url, 'https://api.razorpay.com/v1/orders');
     assert.match(options.headers.Authorization, /^Basic /);
     const payload = JSON.parse(options.body);
-    assert.deepEqual(payload.customer_details, { name: 'Asha Bhogal' });
+    assert.deepEqual(payload.customer_details, { name: 'Asha Bhogal', shipping_address: { line1: '1 Main Street', city: 'Mumbai', state: 'Maharashtra', country: 'IND', zipcode: '400001' } });
     assert.equal(payload.customer, undefined);
     assert.deepEqual(payload.notes, { description: 'Digital event photo sharing service' });
     assert.equal(payload.customer_id, undefined);
@@ -228,7 +228,7 @@ test('Razorpay order creation is server-priced and market-bound', async () => {
     assert.match(payload.receipt, /^[a-f0-9]{32}$/);
     return new Response(JSON.stringify({ id: 'order_test_123', amount: 250000, currency: 'INR' }), { status: 200 });
   };
-  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', customerName: '  Asha   Bhogal  ', plan: 'event', amount: 1 });
+  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', customerName: '  Asha   Bhogal  ', addressLine1: '1 Main Street', city: 'Mumbai', state: 'Maharashtra', zipcode: '400001', plan: 'event', amount: 1 });
   assert.equal(response.status, 201);
   assert.equal(response.body.amount, 250000);
   assert.equal(state.razorpay_orders.get('order_test_123').market, 'in');
@@ -243,6 +243,12 @@ test('Razorpay order rejects a missing or whitespace-only customer name before p
     assert.equal(response.body.error, 'Customer name is required');
   }
   assert.equal(providerCalled, false);
+});
+
+test('Razorpay order rejects an incomplete Indian address before provider call', async () => {
+  const response = await supertest(app).post('/api/razorpay/orders').set('Origin', 'https://www.fotoji.in').send({ email: 'buyer@example.com', customerName: 'Asha Bhogal', plan: 'event', eventName: 'India Event' });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error, 'Complete Indian billing address is required');
 });
 
 test('Razorpay verification activates once and rejects tampered signatures', async () => {

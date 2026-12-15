@@ -750,6 +750,18 @@
         <div id="authMsg" class="auth-msg"></div>
         <label class="auth-label" for="fullName">Full Name</label>
         <input type="text" id="fullName" class="auth-input" maxlength="120" autocomplete="name" placeholder="Your full name" />
+        <div id="indiaAddressFields" hidden>
+          <label class="auth-label" for="addressLine1">Address line 1</label>
+          <input type="text" id="addressLine1" class="auth-input" maxlength="100" autocomplete="address-line1" placeholder="Street address" />
+          <label class="auth-label" for="addressLine2">Address line 2 (optional)</label>
+          <input type="text" id="addressLine2" class="auth-input" maxlength="100" autocomplete="address-line2" placeholder="Apartment, locality" />
+          <label class="auth-label" for="city">City</label>
+          <input type="text" id="city" class="auth-input" maxlength="50" autocomplete="address-level2" placeholder="City" />
+          <label class="auth-label" for="state">State</label>
+          <input type="text" id="state" class="auth-input" maxlength="50" autocomplete="address-level1" placeholder="State" />
+          <label class="auth-label" for="zipcode">PIN code</label>
+          <input type="text" id="zipcode" class="auth-input" inputmode="numeric" maxlength="6" autocomplete="postal-code" placeholder="6-digit PIN code" />
+        </div>
         <label class="auth-label">Email Address</label>
         <input type="email" id="email" class="auth-input" required placeholder="you@example.com" />
         <div id="passwordField">
@@ -899,7 +911,7 @@
         passwordInput.required = false;
         passwordInput.value = '';
         passwordField.hidden = true;
-        authHeading.textContent = 'Create a new event';
+        authHeading.textContent = selectedPlan === 'free' ? 'Create a new event' : 'Complete your order';
         authDescription.textContent = "You're signed in. Confirm your details and enter your event name to continue.";
         fullNameInput.hidden = false;
         fullNameInput.style.removeProperty('display');
@@ -919,7 +931,7 @@
       passwordInput.required = true;
       passwordInput.placeholder = 'Min. 6 characters';
       passwordField.hidden = false;
-      authHeading.textContent = 'Login / Register';
+      authHeading.textContent = selectedPlan === 'free' ? 'Login / Register' : 'Register to complete your order';
       authDescription.textContent = 'Create your account or log in to access your event dashboard';
       fullNameInput.hidden = false;
       fullNameInput.style.removeProperty('display');
@@ -932,6 +944,10 @@
       const badge = document.getElementById('selectedPlanBadge');
       if (!button) return;
       const paid = selectedPlan !== 'free';
+      const heading = document.getElementById('authHeading');
+      if (heading) heading.textContent = paid ? (authenticatedUser ? 'Complete your order' : 'Register to complete your order') : (authenticatedUser ? 'Create a new event' : 'Login / Register');
+      const addressFields = document.getElementById('indiaAddressFields');
+      if (addressFields) addressFields.hidden = !(paid && currentMarket === 'in');
       const indiaUnavailable = currentMarket === 'in' && paid && (!paymentCapabilityResolved || !indiaAcceptanceCheckout);
       button.textContent = paid ? 'Register & Pay' : (authenticatedUser ? 'Create Event' : 'Register & Pay');
       button.disabled = indiaUnavailable;
@@ -1039,16 +1055,18 @@
       }
 
       btn.disabled = true;
-      btn.textContent = 'Preparing secure checkout...';
+      btn.textContent = 'Preparing secure checkout…';
+      document.getElementById('authMsg').textContent = '';
+      document.getElementById('authMsg').className = 'auth-msg';
       try {
         if (currentMarket === 'in') {
           const idToken = firebase.auth().currentUser ? await firebase.auth().currentUser.getIdToken() : null;
-          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}), Origin: window.location.origin }, body: JSON.stringify({ email, customerName, plan, eventName }) });
+          const response = await fetch(`${BACKEND_URL}/api/razorpay/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}), Origin: window.location.origin }, body: JSON.stringify({ email, customerName, addressLine1: document.getElementById('addressLine1').value.trim(), addressLine2: document.getElementById('addressLine2').value.trim(), city: document.getElementById('city').value.trim(), state: document.getElementById('state').value.trim(), zipcode: document.getElementById('zipcode').value.trim(), plan, eventName }) });
           const order = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(order.error || 'India checkout is unavailable');
           const razorpay = new Razorpay({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Fotoji', description: `Fotoji ${plan} plan`, prefill: { name: customerName, email }, handler: async payment => {
             const verified = await fetch(`${BACKEND_URL}/api/razorpay/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin }, body: JSON.stringify({ orderId: payment.razorpay_order_id, paymentId: payment.razorpay_payment_id, signature: payment.razorpay_signature }) });
-            const result = await verified.json().catch(() => ({})); if (!verified.ok) throw new Error(result.error || 'Payment verification failed'); window.location.href = `dashboard.html?event=${encodeURIComponent(result.eventId)}`;
+            const result = await verified.json().catch(() => ({})); if (!verified.ok) throw new Error(result.error || 'Payment verification failed'); showMsg('Your event is ready!', 'success'); window.location.href = `dashboard.html?event=${encodeURIComponent(result.eventId)}`;
           }}); razorpay.on('payment.failed', () => showMsg('Payment was not completed. No event was activated.', 'error')); razorpay.open(); btn.disabled = false; btn.textContent = 'Register & Pay'; return;
         }
         const response = await fetch(`${BACKEND_URL}/api/checkouts`, {
@@ -1071,7 +1089,7 @@
         document.body.appendChild(form);
         form.submit();
       } catch (error) {
-        showMsg(error.message, 'error');
+        showMsg("We couldn't complete your order. Please try again.", 'error');
         btn.disabled = false;
         btn.textContent = 'Register & Pay';
       }
