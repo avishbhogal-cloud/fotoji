@@ -843,7 +843,8 @@
         const catalogue = await response.json();
         (catalogue.plans || []).forEach(plan => {
           const node = document.getElementById(`price-${plan.id}`);
-          if (node) node.firstChild.textContent = `${marketConfig.currencySymbol}${(Number(plan.priceMinor || 0) / 100).toFixed(0)} `;
+          const displayMinor = plan.id === 'personal' && indiaAcceptancePrice ? indiaAcceptancePrice * 100 : Number(plan.priceMinor || 0);
+          if (node) node.firstChild.textContent = `${marketConfig.currencySymbol}${(displayMinor / 100).toFixed(0)} `;
           const button = document.getElementById(`buy-${plan.id}`);
           if (button && plan.id !== 'free') { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan.id); }
         });
@@ -966,7 +967,7 @@
     function selectPlan(plan) {
       selectedPlan = plan;
       const symbol = marketConfig?.currencySymbol || 'R';
-      const labels = { free: 'Free', personal: `Personal – ${symbol + (currentMarket === 'in' ? '499' : '150')}`, event: `Event – ${symbol + (currentMarket === 'in' ? '799' : '250')}`, pro: `Pro – ${symbol + (currentMarket === 'in' ? '1499' : '500')}` };
+      const labels = { free: 'Free', personal: `Personal – ${symbol + (currentMarket === 'in' ? (indiaAcceptancePrice || 499) : '150')}`, event: `Event – ${symbol + (currentMarket === 'in' ? '799' : '250')}`, pro: `Pro – ${symbol + (currentMarket === 'in' ? '1499' : '500')}` };
       const badge = document.getElementById('selectedPlanBadge');
       if (badge) badge.textContent = 'Selected: ' + (labels[plan] || plan);
       renderAuthState();
