@@ -1109,9 +1109,13 @@
         <i class="fas fa-credit-card"></i> Payments
       </div>
       <div class="nav-section-label">Commerce</div>
-      <div class="nav-item" onclick="document.getElementById('packageManagement').scrollIntoView({behavior:'smooth'})">
+      <div class="nav-item" onclick="openAdminView('packageManagement', this)">
         <i class="fas fa-box-open"></i> Package Management
       </div>
+      <div class="nav-item" onclick="openAdminView('wholesaleManagement', this)"><i class="fas fa-tags"></i> Wholesale Pricing</div>
+      <div class="nav-item" onclick="openAdminView('partnerManagement', this)"><i class="fas fa-handshake"></i> Reseller Partners</div>
+      <div class="nav-item" onclick="openAdminView('settingsManagement', this)"><i class="fas fa-sliders-h"></i> Settings</div>
+      <div class="nav-item" onclick="openAdminView('auditManagement', this)"><i class="fas fa-history"></i> Audit History</div>
     </nav>
     <div class="sidebar-footer">
       <div class="sidebar-user">
@@ -1144,7 +1148,7 @@
         <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
       </section>
-      <section class="content-card package-management" id="packageManagement" style="margin-bottom:1.5rem"><div class="section-header"><div><h2><i class="fas fa-box-open"></i> Package Management</h2><p>Manage retail packages from the live catalogue. Existing orders keep their original terms.</p></div><div class="market-tabs"><button class="action-btn active" data-package-market="in">India</button><button class="action-btn" data-package-market="za">South Africa</button></div></div><div id="catalogueNotice" class="modal-msg" role="status"></div><div class="table-wrap"><table><thead><tr><th>Package</th><th>Price</th><th>Media allowance</th><th>Validity</th><th>Status</th><th></th></tr></thead><tbody id="catalogueRows"><tr><td colspan="6">Loading package catalogue…</td></tr></tbody></table></div><div id="catalogueEditor" class="package-editor" hidden><div class="section-header"><div><h3>Edit package</h3><p id="catalogueEditorSubtitle"></p></div><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div><form class="form-grid" onsubmit="saveRetailCatalogue(event)"><input id="retailName" required placeholder="Package name"><input id="retailDescription" placeholder="Description"><label>Price (<span id="retailCurrency">₹</span>)<input id="retailPriceMajor" type="number" min="0" step="0.01" required></label><label>Restricted test price (<span id="retailTestCurrency">₹</span>)<input id="retailAcceptancePriceMajor" type="number" min="0.01" step="0.01"></label><label>Photo allowance<input id="retailQuota" type="number" min="0" required></label><label>Video allowance<input id="retailVideoQuota" type="number" min="0" required></label><label>Validity (days)<input id="retailRetention" type="number" min="1" required></label><label>Benefits<input id="retailBenefits" placeholder="Comma-separated benefits"></label><label class="checkbox-field"><input id="retailEnabled" type="checkbox"> Available for purchase</label><div><button class="primary" type="submit">Save changes</button><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div></form></div></section>
+      <section class="content-card package-management admin-view" id="packageManagement" style="margin-bottom:1.5rem"><div class="section-header"><div><h2><i class="fas fa-box-open"></i> Package Management</h2><p>Manage retail packages from the live catalogue. Existing orders keep their original terms.</p></div><div class="market-tabs"><button class="action-btn active" data-package-market="in">India</button><button class="action-btn" data-package-market="za">South Africa</button></div></div><div id="catalogueNotice" class="modal-msg" role="status"></div><div class="table-wrap"><table><thead><tr><th>Package</th><th>Price</th><th>Media allowance</th><th>Validity</th><th>Status</th><th></th></tr></thead><tbody id="catalogueRows"><tr><td colspan="6">Loading package catalogue…</td></tr></tbody></table></div><div id="catalogueEditor" class="package-editor" hidden><div class="section-header"><div><h3>Edit package</h3><p id="catalogueEditorSubtitle"></p></div><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div><form class="form-grid" onsubmit="saveRetailCatalogue(event)"><input id="retailName" required placeholder="Package name"><input id="retailDescription" placeholder="Description"><label>Price (<span id="retailCurrency">₹</span>)<input id="retailPriceMajor" type="number" min="0" step="0.01" required></label><label>Restricted test price (<span id="retailTestCurrency">₹</span>)<input id="retailAcceptancePriceMajor" type="number" min="0.01" step="0.01"></label><label>Photo allowance<input id="retailQuota" type="number" min="0" required></label><label>Video allowance<input id="retailVideoQuota" type="number" min="0" required></label><label>Validity (days)<input id="retailRetention" type="number" min="1" required></label><label>Benefits<input id="retailBenefits" placeholder="Comma-separated benefits"></label><label class="checkbox-field"><input id="retailEnabled" type="checkbox"> Available for purchase</label><div><button class="primary" type="submit">Save changes</button><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div></form></div></section>
       <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Wholesale Pricing</h2><p>Set partner pricing in normal currency amounts. The server converts to minor units.</p></div></div><form class="form-grid" onsubmit="savePartnerPricing(event)"><select id="wholesaleMarket"><option value="za">South Africa (Rands)</option><option value="in">India (Rupees)</option></select><select id="wholesalePlan"><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><label>Wholesale price<input id="wholesalePriceMajor" type="number" min="0" step="0.01" placeholder="0.00"></label><button class="primary">Save pricing</button></form></section>
 
       <!-- Stats -->
@@ -1434,6 +1438,13 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+  function openAdminView(view, item) {
+    document.querySelectorAll('.nav-item').forEach(node => node.classList.remove('active'));
+    item?.classList.add('active');
+    const direct = document.getElementById(view);
+    const target = direct || [...document.querySelectorAll('.content-card')].find(card => card.textContent.includes(view === 'wholesaleManagement' ? 'Wholesale Pricing' : view === 'partnerManagement' ? 'Partner applications' : view === 'packageManagement' ? 'Package Management' : ''));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function safeDocumentId(value) {
