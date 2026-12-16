@@ -1053,7 +1053,7 @@
 .remove-admin-btn:hover {
   background: #d97706;
 }
-    .package-management .market-tabs{display:flex;gap:.4rem}.package-management .market-tabs .active{background:var(--red);color:#fff}.package-management .action-btn{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:8px;padding:.45rem .7rem;cursor:pointer;font-weight:600}.package-management .action-btn:hover{background:#eef2ff}.package-editor{margin-top:1.5rem;padding:1.25rem;border:1px solid #dbe3ee;border-radius:14px;background:#f8fafc}.package-editor form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.package-editor label{display:flex;flex-direction:column;gap:.35rem;font-size:.78rem;font-weight:600;color:#475569}.package-editor input{width:100%;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172033}.package-editor .checkbox-field{flex-direction:row;align-items:center}.package-editor .checkbox-field input{width:auto}.package-management .modal-msg{min-height:1.2rem;margin:.5rem 0}.package-management .modal-msg.success{color:#047857}.package-management .modal-msg.error{color:#b91c1c}@media(max-width:700px){.package-management .section-header{align-items:flex-start;flex-direction:column}.package-management .table-wrap{overflow-x:auto}.package-editor form{grid-template-columns:1fr}}
+    .admin-view{display:none}.admin-view.view-active{display:block}.package-management .market-tabs{display:flex;gap:.4rem}.package-management .market-tabs .active{background:var(--red);color:#fff}.package-management .action-btn{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:8px;padding:.45rem .7rem;cursor:pointer;font-weight:600}.package-management .action-btn:hover{background:#eef2ff}.package-editor{margin-top:1.5rem;padding:1.25rem;border:1px solid #dbe3ee;border-radius:14px;background:#f8fafc}.package-editor form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.package-editor label{display:flex;flex-direction:column;gap:.35rem;font-size:.78rem;font-weight:600;color:#475569}.package-editor input{width:100%;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172033}.package-editor .checkbox-field{flex-direction:row;align-items:center}.package-editor .checkbox-field input{width:auto}.package-management .modal-msg{min-height:1.2rem;margin:.5rem 0}.package-management .modal-msg.success{color:#047857}.package-management .modal-msg.error{color:#b91c1c}@media(max-width:700px){.package-management .section-header{align-items:flex-start;flex-direction:column}.package-management .table-wrap{overflow-x:auto}.package-editor form{grid-template-columns:1fr}}
   </style>
 </head>
 
@@ -1442,9 +1442,10 @@
   function openAdminView(view, item) {
     document.querySelectorAll('.nav-item').forEach(node => node.classList.remove('active'));
     item?.classList.add('active');
+    document.querySelectorAll('.admin-view').forEach(node => node.classList.remove('view-active'));
     const direct = document.getElementById(view);
     const target = direct || [...document.querySelectorAll('.content-card')].find(card => card.textContent.includes(view === 'wholesaleManagement' ? 'Wholesale Pricing' : view === 'partnerManagement' ? 'Partner applications' : view === 'packageManagement' ? 'Package Management' : ''));
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (target) { target.classList.add('view-active'); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
 
   function safeDocumentId(value) {
