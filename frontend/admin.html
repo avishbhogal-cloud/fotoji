@@ -1053,6 +1053,7 @@
 .remove-admin-btn:hover {
   background: #d97706;
 }
+    .package-management .market-tabs{display:flex;gap:.4rem}.package-management .market-tabs .active{background:var(--red);color:#fff}.package-management .action-btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:.45rem .7rem;cursor:pointer}.package-editor{margin-top:1.5rem;padding:1.25rem;border:1px solid #dbe3ee;border-radius:14px;background:#f8fafc}.package-editor label{display:flex;flex-direction:column;gap:.35rem;font-size:.78rem;font-weight:600;color:#475569}.package-editor input{width:100%;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px}.package-editor .checkbox-field{flex-direction:row;align-items:center}.package-editor .checkbox-field input{width:auto}.package-management .modal-msg{min-height:1.2rem;margin:.5rem 0}.package-management .modal-msg.success{color:#047857}.package-management .modal-msg.error{color:#b91c1c}@media(max-width:700px){.package-management .section-header{align-items:flex-start;flex-direction:column}.package-management .table-wrap{overflow-x:auto}}
   </style>
 </head>
 
@@ -1107,6 +1108,10 @@
       <div class="nav-item" onclick="switchTab('payments')">
         <i class="fas fa-credit-card"></i> Payments
       </div>
+      <div class="nav-section-label">Commerce</div>
+      <div class="nav-item" onclick="document.getElementById('packageManagement').scrollIntoView({behavior:'smooth'})">
+        <i class="fas fa-box-open"></i> Package Management
+      </div>
     </nav>
     <div class="sidebar-footer">
       <div class="sidebar-user">
@@ -1139,7 +1144,7 @@
         <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
       </section>
-      <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Retail catalogue</h2><p>Authoritative market prices and entitlements (integer minor units).</p></div></div><form class="form-grid" onsubmit="saveRetailCatalogue(event)"><select id="retailMarket"><option value="za">South Africa (ZAR)</option><option value="in">India (INR)</option></select><select id="retailPlan"><option value="free">Starter</option><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><input id="retailName" required placeholder="Package name"><input id="retailDescription" placeholder="Description"><input id="retailPrice" type="number" min="0" required placeholder="Price minor units"><input id="retailAcceptancePrice" type="number" min="1" placeholder="Restricted acceptance price (minor units)"><input id="retailQuota" type="number" min="0" required placeholder="Photo quota"><input id="retailVideoQuota" type="number" min="0" required placeholder="Video quota"><input id="retailRetention" type="number" min="1" value="30" required placeholder="Retention days"><label><input id="retailEnabled" type="checkbox"> Enabled</label><button class="primary">Save catalogue</button></form></section>
+      <section class="content-card package-management" id="packageManagement" style="margin-bottom:1.5rem"><div class="section-header"><div><h2><i class="fas fa-box-open"></i> Package Management</h2><p>Manage retail packages from the live catalogue. Existing orders keep their original terms.</p></div><div class="market-tabs"><button class="action-btn active" data-package-market="in">India</button><button class="action-btn" data-package-market="za">South Africa</button></div></div><div id="catalogueNotice" class="modal-msg" role="status"></div><div class="table-wrap"><table><thead><tr><th>Package</th><th>Price</th><th>Media allowance</th><th>Validity</th><th>Status</th><th></th></tr></thead><tbody id="catalogueRows"><tr><td colspan="6">Loading package catalogue…</td></tr></tbody></table></div><div id="catalogueEditor" class="package-editor" hidden><div class="section-header"><div><h3>Edit package</h3><p id="catalogueEditorSubtitle"></p></div><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div><form class="form-grid" onsubmit="saveRetailCatalogue(event)"><input id="retailName" required placeholder="Package name"><input id="retailDescription" placeholder="Description"><label>Price (<span id="retailCurrency">₹</span>)<input id="retailPriceMajor" type="number" min="0" step="0.01" required></label><label>Restricted test price (<span id="retailTestCurrency">₹</span>)<input id="retailAcceptancePriceMajor" type="number" min="0.01" step="0.01"></label><label>Photo allowance<input id="retailQuota" type="number" min="0" required></label><label>Video allowance<input id="retailVideoQuota" type="number" min="0" required></label><label>Validity (days)<input id="retailRetention" type="number" min="1" required></label><label>Benefits<input id="retailBenefits" placeholder="Comma-separated benefits"></label><label class="checkbox-field"><input id="retailEnabled" type="checkbox"> Available for purchase</label><div><button class="primary" type="submit">Save changes</button><button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button></div></form></div></section>
       <section class="content-card" style="margin-bottom:1.5rem"><div class="section-header"><div><h2>Wholesale pricing</h2><p>Configure market/package pricing in integer minor units. Empty packages remain disabled.</p></div></div><form class="form-grid" onsubmit="savePartnerPricing(event)"><select id="wholesaleMarket"><option value="za">South Africa (ZAR)</option><option value="in">India (INR)</option></select><select id="wholesalePlan"><option value="personal">Personal</option><option value="event">Event</option><option value="pro">Pro</option></select><input id="wholesalePrice" type="number" min="0" placeholder="Minor units"><button class="primary">Save pricing</button></form></section>
 
       <!-- Stats -->
@@ -1452,7 +1457,7 @@
 
   // ===== LOAD DATA =====
   async function loadAll() {
-    await Promise.all([loadUsers(), loadEvents(), loadUploads(), loadPayments(), loadPartners()]);
+    await Promise.all([loadUsers(), loadEvents(), loadUploads(), loadPayments(), loadPartners(), loadCatalogue(window.catalogueMarket || (window.location.hostname.endsWith('.fotoji.in') ? 'in' : 'za'))]);
     updateStats();
     renderCharts();
   }
@@ -1937,11 +1942,42 @@
 
   async function saveRetailCatalogue(event) {
     event.preventDefault();
-    const market = document.getElementById('retailMarket').value;
-    const plan = document.getElementById('retailPlan').value;
-    const current = await (await fetch(`${BACKEND}/api/admin/catalogue`, { headers: await adminHeaders() })).json(); const existing = (current.plans || []).find(p => p.market === market && p.id === plan) || {}; const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${plan}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ name: document.getElementById('retailName').value, description: document.getElementById('retailDescription').value, priceMinor: Number(document.getElementById('retailPrice').value), acceptancePriceMinor: document.getElementById('retailAcceptancePrice').value, photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: Number(document.getElementById('retailVideoQuota').value), maxPhotoSizeBytes: Number(existing.maxPhotoSizeBytes || 10485760), maxVideoSizeBytes: Number(existing.maxVideoSizeBytes || 26214400), retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked }) });
-    const data = await response.json(); alert(response.ok ? 'Retail catalogue saved.' : (data.error || 'Unable to save catalogue'));
+    if (!window.catalogueEditing) return;
+    const { market, id, existing } = window.catalogueEditing;
+    const major = Number(document.getElementById('retailPriceMajor').value);
+    if (!Number.isFinite(major) || major < 0) return showCatalogueNotice('Enter a valid price.', true);
+    const acceptanceRaw = document.getElementById('retailAcceptancePriceMajor').value;
+    const acceptance = acceptanceRaw === '' ? '' : Number(acceptanceRaw);
+    if (acceptance !== '' && (!Number.isFinite(acceptance) || acceptance <= 0)) return showCatalogueNotice('Enter a valid restricted test price or leave it blank.', true);
+    const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${id}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ name: document.getElementById('retailName').value.trim(), description: document.getElementById('retailDescription').value.trim(), priceMinor: Math.round(major * 100), acceptancePriceMinor: acceptance === '' ? '' : Math.round(acceptance * 100), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: Number(document.getElementById('retailVideoQuota').value), maxPhotoSizeBytes: Number(existing.maxPhotoSizeBytes || 10485760), maxVideoSizeBytes: Number(existing.maxVideoSizeBytes || 26214400), retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked, benefits: document.getElementById('retailBenefits').value.split(',').map(value => value.trim()).filter(Boolean) }) });
+    const data = await response.json(); if (!response.ok) return showCatalogueNotice(data.error || 'Unable to save catalogue', true); showCatalogueNotice('Package saved successfully.'); closeCatalogueEditor(); loadCatalogue(window.catalogueMarket || market);
   }
+
+  let catalogueCache = [];
+  function showCatalogueNotice(message, error = false) { const node = document.getElementById('catalogueNotice'); node.textContent = message; node.className = `modal-msg ${error ? 'error' : 'success'}`; }
+  function closeCatalogueEditor() { document.getElementById('catalogueEditor').hidden = true; window.catalogueEditing = null; }
+  function openCatalogueEditor(plan) {
+    window.catalogueEditing = { market: plan.market, id: plan.id, existing: plan };
+    const symbol = plan.currency === 'INR' ? '₹' : 'R';
+    document.getElementById('catalogueEditorSubtitle').textContent = `${plan.name || plan.id} · ${plan.market.toUpperCase()}`;
+    document.getElementById('retailName').value = plan.name || '';
+    document.getElementById('retailDescription').value = plan.description || '';
+    document.getElementById('retailPriceMajor').value = ((Number(plan.priceMinor) || 0) / 100).toFixed(2);
+    document.getElementById('retailAcceptancePriceMajor').value = plan.acceptancePriceMinor ? (Number(plan.acceptancePriceMinor) / 100).toFixed(2) : '';
+    document.getElementById('retailQuota').value = plan.photoQuota ?? 0;
+    document.getElementById('retailVideoQuota').value = plan.videoQuota ?? 0;
+    document.getElementById('retailRetention').value = plan.retentionDays ?? 30;
+    document.getElementById('retailBenefits').value = Array.isArray(plan.benefits) ? plan.benefits.join(', ') : '';
+    document.getElementById('retailEnabled').checked = plan.enabled === true;
+    document.getElementById('retailCurrency').textContent = symbol; document.getElementById('retailTestCurrency').textContent = symbol;
+    document.getElementById('catalogueEditor').hidden = false;
+  }
+  async function loadCatalogue(market = 'in') {
+    window.catalogueMarket = market; document.querySelectorAll('[data-package-market]').forEach(tab => tab.classList.toggle('active', tab.dataset.packageMarket === market));
+    const body = document.getElementById('catalogueRows');
+    try { const payload = await adminData('/api/admin/catalogue'); catalogueCache = payload.plans || []; const plans = catalogueCache.filter(plan => plan.market === market); const symbol = market === 'in' ? '₹' : 'R'; body.replaceChildren(...plans.map(plan => { const row = document.createElement('tr'); row.innerHTML = `<td><strong>${escapeHtml(plan.name || plan.id)}</strong><br><small>${escapeHtml(plan.description || '')}</small></td><td>${symbol}${(Number(plan.priceMinor || 0) / 100).toFixed(2)}</td><td>${plan.photoQuota || 0} photos · ${plan.videoQuota || 0} videos</td><td>${plan.retentionDays || 0} days</td><td>${plan.enabled ? 'Available' : 'Disabled'}</td><td><button class="action-btn" type="button">Edit</button></td>`; row.querySelector('button').onclick = () => openCatalogueEditor(plan); return row; })); } catch (error) { body.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`; }
+  }
+  document.querySelectorAll('[data-package-market]').forEach(tab => tab.addEventListener('click', () => loadCatalogue(tab.dataset.packageMarket)));
 
   async function savePartnerPricing(event) {
     event.preventDefault();
