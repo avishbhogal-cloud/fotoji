@@ -676,7 +676,7 @@
           <div class="price-badge">FREE</div>
           <div class="price-title">Starter</div>
           <div class="price-amount" id="price-free">R0 <span>/ event</span></div>
-          <div class="price-uploads">Up to 5 photos</div>
+          <div class="price-uploads" id="uploads-free">Loading allowance…</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
             <li><i class="fas fa-check"></i> Custom event name</li>
@@ -690,7 +690,7 @@
         <div class="price-card">
           <div class="price-title">Personal</div>
           <div class="price-amount" id="price-personal">R150 <span>/ event</span></div>
-          <div class="price-uploads">Up to 100 photos</div>
+          <div class="price-uploads" id="uploads-personal">Loading allowance…</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
             <li><i class="fas fa-check"></i> Custom event name</li>
@@ -705,7 +705,7 @@
           <div class="price-badge">MOST POPULAR</div>
           <div class="price-title">Event</div>
           <div class="price-amount" id="price-event">R250 <span>/ event</span></div>
-          <div class="price-uploads">Up to 200 photos</div>
+          <div class="price-uploads" id="uploads-event">Loading allowance…</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
             <li><i class="fas fa-check"></i> Custom event name</li>
@@ -719,7 +719,7 @@
         <div class="price-card">
           <div class="price-title">Pro</div>
           <div class="price-amount" id="price-pro">R500 <span>/ event</span></div>
-          <div class="price-uploads">Up to 500 photos</div>
+          <div class="price-uploads" id="uploads-pro">Loading allowance…</div>
           <ul class="price-features">
             <li><i class="fas fa-check"></i> QR Code</li>
             <li><i class="fas fa-check"></i> Custom event name</li>
@@ -845,6 +845,8 @@
           const node = document.getElementById(`price-${plan.id}`);
           const displayMinor = plan.id === 'personal' && indiaAcceptancePrice ? indiaAcceptancePrice * 100 : Number(plan.priceMinor || 0);
           if (node) node.firstChild.textContent = `${marketConfig.currencySymbol}${(displayMinor / 100).toFixed(0)} `;
+          const allowance = document.getElementById(`uploads-${plan.id}`);
+          if (allowance) allowance.textContent = `Up to ${Number(plan.photoQuota || 0).toLocaleString()} photos · ${Number(plan.videoQuota || 0)} videos`;
           const button = document.getElementById(`buy-${plan.id}`);
           if (button && plan.id !== 'free') { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan.id); }
         });
