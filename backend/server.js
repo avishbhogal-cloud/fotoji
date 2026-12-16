@@ -1522,7 +1522,7 @@ function razorpayReady() {
 async function razorpayPlan(planId, allowDisabledAcceptance = false) {
   const catalogue = await getCommercialPlan('in', planId);
   if (!catalogue || (!catalogue.enabled && !allowDisabledAcceptance) || !Number.isSafeInteger(catalogue.priceMinor) || catalogue.priceMinor < 1) return null;
-  const acceptancePrice = planId === 'personal' && allowDisabledAcceptance && Number.isSafeInteger(Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE)) ? Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE) : catalogue.priceMinor;
+  const acceptancePrice = planId === 'personal' && allowDisabledAcceptance && Number.isSafeInteger(catalogue.acceptancePriceMinor) && catalogue.acceptancePriceMinor > 0 ? catalogue.acceptancePriceMinor : catalogue.priceMinor;
   return { id: planId, amountPaise: acceptancePrice, photoQuota: catalogue.photoQuota, activeDays: catalogue.retentionDays };
 }
 
@@ -2002,7 +2002,8 @@ app.get('/api/market-capabilities', async (req, res) => {
   if (market === 'in' && process.env.RAZORPAY_ACCEPTANCE_UID && String(req.headers.authorization || '').startsWith('Bearer ')) {
     try { const token = await admin.auth().verifyIdToken(String(req.headers.authorization).slice(7)); acceptanceRetail = token.uid === process.env.RAZORPAY_ACCEPTANCE_UID; } catch { acceptanceRetail = false; }
   }
-  const acceptancePriceMinor = acceptanceRetail && Number.isSafeInteger(Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE)) ? Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE) : null;
+  const acceptanceCatalogue = acceptanceRetail ? await getCommercialPlan('in', 'personal') : null;
+  const acceptancePriceMinor = acceptanceCatalogue && Number.isSafeInteger(acceptanceCatalogue.acceptancePriceMinor) ? acceptanceCatalogue.acceptancePriceMinor : null;
   res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled || acceptanceRetail, retailCheckoutEnabled: retailEnabled || acceptanceRetail, resellerCheckoutEnabled: resellerEnabled, ...(acceptancePriceMinor ? { acceptancePriceMinor } : {}) });
 });
 
@@ -2248,11 +2249,11 @@ app.patch('/api/admin/payment-activation/:market/:channel', async (req, res) => 
 
 app.patch('/api/admin/catalogue/:market/:planId', async (req, res) => {
   const market = normalizeMarket(req.params.market); const planId = canonicalPlanId(req.params.planId);
-  const priceMinor = Number(req.body.priceMinor); const photoQuota = Number(req.body.photoQuota); const videoQuota = Number(req.body.videoQuota); const maxPhotoSizeBytes = Number(req.body.maxPhotoSizeBytes); const maxVideoSizeBytes = Number(req.body.maxVideoSizeBytes); const retentionDays = Number(req.body.retentionDays);
-  if (!market || !planId || !Number.isSafeInteger(priceMinor) || priceMinor < 0 || !Number.isSafeInteger(photoQuota) || photoQuota < 0 || !Number.isSafeInteger(videoQuota) || videoQuota < 0 || !Number.isSafeInteger(maxPhotoSizeBytes) || maxPhotoSizeBytes < 1 || !Number.isSafeInteger(maxVideoSizeBytes) || maxVideoSizeBytes < 1 || !Number.isSafeInteger(retentionDays) || retentionDays < 1) return res.status(400).json({ error: 'Invalid catalogue settings' });
+  const priceMinor = Number(req.body.priceMinor); const photoQuota = Number(req.body.photoQuota); const videoQuota = Number(req.body.videoQuota); const maxPhotoSizeBytes = Number(req.body.maxPhotoSizeBytes); const maxVideoSizeBytes = Number(req.body.maxVideoSizeBytes); const retentionDays = Number(req.body.retentionDays); const acceptancePriceMinor = req.body.acceptancePriceMinor === '' || req.body.acceptancePriceMinor === undefined ? null : Number(req.body.acceptancePriceMinor);
+  if (!market || !planId || !Number.isSafeInteger(priceMinor) || priceMinor < 0 || (acceptancePriceMinor !== null && (!Number.isSafeInteger(acceptancePriceMinor) || acceptancePriceMinor < 1)) || !Number.isSafeInteger(photoQuota) || photoQuota < 0 || !Number.isSafeInteger(videoQuota) || videoQuota < 0 || !Number.isSafeInteger(maxPhotoSizeBytes) || maxPhotoSizeBytes < 1 || !Number.isSafeInteger(maxVideoSizeBytes) || maxVideoSizeBytes < 1 || !Number.isSafeInteger(retentionDays) || retentionDays < 1) return res.status(400).json({ error: 'Invalid catalogue settings' });
   try {
     const ref = db.collection('commercial_catalogue').doc(`${market}_${planId}`); const before = await ref.get(); const current = before.exists ? before.data() : INITIAL_MARKET_CATALOGUE[market][planId];
-    await ref.set({ ...current, market, planId, name: INITIAL_MARKET_CATALOGUE[market][planId].name, currency: market === 'in' ? 'INR' : 'ZAR', priceMinor, photoQuota, videoQuota, maxPhotoSizeBytes, maxVideoSizeBytes, retentionDays, zipEnabled: req.body.zipEnabled === undefined ? current.zipEnabled !== false : req.body.zipEnabled === true, registryEnabled: req.body.registryEnabled === undefined ? current.registryEnabled !== false : req.body.registryEnabled === true, enabled: req.body.enabled === true, promotionalPriceMinor: req.body.promotionalPriceMinor === '' ? null : (req.body.promotionalPriceMinor === undefined ? (current.promotionalPriceMinor ?? null) : Number(req.body.promotionalPriceMinor)), updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    await ref.set({ ...current, market, planId, name: normalizeText(req.body.name, 120) || INITIAL_MARKET_CATALOGUE[market][planId].name, description: normalizeText(req.body.description, 500) || current.description || '', currency: market === 'in' ? 'INR' : 'ZAR', priceMinor, acceptancePriceMinor, photoQuota, videoQuota, maxPhotoSizeBytes, maxVideoSizeBytes, retentionDays, zipEnabled: req.body.zipEnabled === undefined ? current.zipEnabled !== false : req.body.zipEnabled === true, registryEnabled: req.body.registryEnabled === undefined ? current.registryEnabled !== false : req.body.registryEnabled === true, enabled: req.body.enabled === true, promotionalPriceMinor: req.body.promotionalPriceMinor === '' ? null : (req.body.promotionalPriceMinor === undefined ? (current.promotionalPriceMinor ?? null) : Number(req.body.promotionalPriceMinor)), updatedBy: req.user.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     await db.collection('commercial_catalogue_audit').add({ market, planId, actorId: req.user.uid, before: before.exists ? before.data() : null, after: { priceMinor, photoQuota, videoQuota, maxFileSizeBytes, retentionDays }, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     res.json({ market, planId, success: true });
   } catch (error) { console.error('Catalogue update error:', error.message); sendInternalError(res, 'Unable to update catalogue'); }
