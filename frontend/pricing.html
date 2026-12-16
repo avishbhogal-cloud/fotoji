@@ -834,6 +834,7 @@
     const marketConfig = APP_CONFIG.markets[currentMarket];
     const FOTOJI_BUILD_ID = 'paid-checkout-state-2026-12-14-1';
     let indiaAcceptanceCheckout = false;
+    let indiaAcceptancePrice = null;
     let paymentCapabilityResolved = false;
     async function loadAuthoritativeCatalogue() {
       try {
@@ -854,14 +855,15 @@
         const response = await fetch(`${BACKEND_URL}/api/market-capabilities`, { headers: { Origin: window.location.origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
         const capability = await response.json();
         indiaAcceptanceCheckout = currentMarket === 'in' && capability.checkoutEnabled === true;
+        indiaAcceptancePrice = Number.isFinite(Number(capability.acceptancePriceMinor)) ? Number(capability.acceptancePriceMinor) / 100 : null;
         paymentCapabilityResolved = true;
         ['personal', 'event', 'pro'].forEach(plan => {
-          const node = document.getElementById(`price-${plan}`); const amounts = { personal: 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
+          const node = document.getElementById(`price-${plan}`); const amounts = { personal: indiaAcceptancePrice || 499, event: 799, pro: 1499 }; if (node) node.textContent = `${marketConfig.currencySymbol}${amounts[plan]}`;
           const button = document.getElementById(`buy-${plan}`);
           if (button) { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan); }
         });
         const badge = document.getElementById('selectedPlanBadge');
-        if (badge && selectedPlan && selectedPlan !== 'free') badge.textContent = `Selected: ${selectedPlan === 'personal' ? 'Personal – ₹499' : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499'}`;
+        if (badge && selectedPlan && selectedPlan !== 'free') badge.textContent = `Selected: ${selectedPlan === 'personal' ? `Personal – ₹${indiaAcceptancePrice || 499}` : selectedPlan === 'event' ? 'Event – ₹799' : 'Pro – ₹1499'}`;
         renderCheckoutState();
       } catch (error) { paymentCapabilityResolved = true; renderCheckoutState(); console.warn('Payment capability unavailable'); }
     }

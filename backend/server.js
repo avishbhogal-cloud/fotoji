@@ -1522,7 +1522,8 @@ function razorpayReady() {
 async function razorpayPlan(planId, allowDisabledAcceptance = false) {
   const catalogue = await getCommercialPlan('in', planId);
   if (!catalogue || (!catalogue.enabled && !allowDisabledAcceptance) || !Number.isSafeInteger(catalogue.priceMinor) || catalogue.priceMinor < 1) return null;
-  return { id: planId, amountPaise: catalogue.priceMinor, photoQuota: catalogue.photoQuota, activeDays: catalogue.retentionDays };
+  const acceptancePrice = planId === 'personal' && allowDisabledAcceptance && Number.isSafeInteger(Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE)) ? Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE) : catalogue.priceMinor;
+  return { id: planId, amountPaise: acceptancePrice, photoQuota: catalogue.photoQuota, activeDays: catalogue.retentionDays };
 }
 
 function razorpaySignature(orderId, paymentId) {
@@ -2001,7 +2002,8 @@ app.get('/api/market-capabilities', async (req, res) => {
   if (market === 'in' && process.env.RAZORPAY_ACCEPTANCE_UID && String(req.headers.authorization || '').startsWith('Bearer ')) {
     try { const token = await admin.auth().verifyIdToken(String(req.headers.authorization).slice(7)); acceptanceRetail = token.uid === process.env.RAZORPAY_ACCEPTANCE_UID; } catch { acceptanceRetail = false; }
   }
-  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled || acceptanceRetail, retailCheckoutEnabled: retailEnabled || acceptanceRetail, resellerCheckoutEnabled: resellerEnabled });
+  const acceptancePriceMinor = acceptanceRetail && Number.isSafeInteger(Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE)) ? Number(process.env.RAZORPAY_ACCEPTANCE_PRICE_PAISE) : null;
+  res.json({ market, currency: MARKET_CONFIG[market]?.currency, paymentProvider: provider, checkoutEnabled: retailEnabled || acceptanceRetail, retailCheckoutEnabled: retailEnabled || acceptanceRetail, resellerCheckoutEnabled: resellerEnabled, ...(acceptancePriceMinor ? { acceptancePriceMinor } : {}) });
 });
 
 app.get('/api/catalogue', async (req, res) => {
