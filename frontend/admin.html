@@ -1067,6 +1067,7 @@
     button,.action-btn,.primary,.modal-btn{font-family:inherit}.primary{background:var(--accent)!important;border:1px solid var(--accent)!important;color:#fff!important;border-radius:9px;padding:.65rem 1rem;font-weight:700}.primary:hover{background:var(--accent-dark)!important}.action-btn{background:#fff;color:var(--ink);border:1px solid #cbd5e1;border-radius:8px;padding:.5rem .75rem;font-weight:650}.action-btn:hover{background:#f8faff;border-color:#a5b4fc}.form-grid{gap:1rem}.form-grid input,.form-grid select,.form-grid textarea{border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:var(--ink);padding:.7rem .8rem;font:inherit}.form-grid input:focus,.form-grid select:focus{outline:3px solid #c7d2fe;border-color:var(--accent)}
     .package-management{border-top:3px solid var(--accent)}.package-management .market-tabs .active{background:var(--accent);border-color:var(--accent)}.package-editor{background:#f8fafc;border:1px solid var(--line);box-shadow:0 12px 32px rgba(15,23,42,.08)}.package-editor h3{font-size:1rem}.modal-msg.success{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:.65rem;color:#047857}.modal-msg.error{background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:.65rem;color:#be123c}
     .chart-wrap{min-height:180px;border:1px dashed #cbd5e1;border-radius:12px;background:#fafbff;display:flex;align-items:center;justify-content:center}.chart-wrap canvas{max-height:220px}
+    .package-editor .editor-group{grid-column:1/-1;padding-top:.35rem;border-top:1px solid var(--line);font-size:.78rem;font-weight:750;color:var(--ink);letter-spacing:.02em}.package-editor .field-label{display:flex;flex-direction:column;gap:.35rem;font-size:.76rem;font-weight:650;color:#475569}.package-editor .field-label input{min-height:42px}.package-editor .benefit-editor{display:flex;gap:.5rem;align-items:center}.package-editor .benefit-editor input{flex:1}.package-editor .editor-footer{grid-column:1/-1;display:flex;justify-content:flex-end;gap:.6rem;padding-top:.75rem;border-top:1px solid var(--line)}.package-editor .editor-close{border:0;background:transparent;color:#64748b;font-size:1.25rem;cursor:pointer}
     @media(max-width:900px){.sidebar{width:220px}.main{margin-left:220px}.topbar{padding:0 1.25rem}.page-content{padding:1.25rem}.stats-row{grid-template-columns:repeat(2,1fr)}}@media(max-width:640px){.sidebar{transform:translateX(-100%)}.sidebar.open{transform:translateX(0)}.main{margin-left:0}.topbar{height:64px}.page-content{padding:.9rem}.content-card{padding:1rem}.stats-row{grid-template-columns:1fr}.table-wrap{overflow-x:auto}.package-editor form{grid-template-columns:1fr}}
   </style>
 </head>
@@ -1377,6 +1378,7 @@
 <script>
   let currentAdminId = null;
   const BACKEND = APP_CONFIG.apiBaseUrl;
+  document.getElementById('fotoji-consent-banner')?.remove();
   const firebaseConfig = APP_CONFIG.firebase;
 
   firebase.initializeApp(firebaseConfig);
@@ -1456,6 +1458,8 @@
   function openAdminView(view, item) {
     document.querySelectorAll('.nav-item').forEach(node => node.classList.remove('active'));
     item?.classList.add('active');
+    const titles = { packageManagement:'Package Management', wholesaleManagement:'Wholesale Pricing', partnerManagement:'Reseller Partners', settingsManagement:'Settings', auditManagement:'Audit History' };
+    document.getElementById('topbarTitle').textContent = titles[view] || 'Dashboard Overview';
     document.querySelectorAll('.admin-view').forEach(node => node.classList.remove('view-active'));
     const direct = document.getElementById(view);
     const target = direct || [...document.querySelectorAll('.content-card')].find(card => card.textContent.includes(view === 'wholesaleManagement' ? 'Wholesale Pricing' : view === 'partnerManagement' ? 'Partner applications' : view === 'packageManagement' ? 'Package Management' : ''));
@@ -1985,9 +1989,20 @@
   let catalogueCache = [];
   function showCatalogueNotice(message, error = false) { const node = document.getElementById('catalogueNotice'); node.textContent = message; node.className = `modal-msg ${error ? 'error' : 'success'}`; }
   function closeCatalogueEditor() { document.getElementById('catalogueEditor').hidden = true; window.catalogueEditing = null; }
+  function enhanceCatalogueEditor() {
+    const form = document.querySelector('#catalogueEditor form'); if (!form || form.dataset.enhanced) return;
+    form.dataset.enhanced = 'true';
+    const names = [['retailName','Package information','Package name'],['retailDescription',null,'Description'],['retailPriceMajor','Commercial pricing','Retail price'],['retailAcceptancePriceMajor','Restricted payment testing','Authorised test price'],['retailQuota','Package allowances and validity','Photo allowance'],['retailVideoQuota',null,'Video allowance'],['retailRetention',null,'Validity (days)'],['retailBenefits','Included benefits','Benefits']];
+    names.forEach(([id,group,label]) => { const input=document.getElementById(id); if(!input || input.parentElement.classList.contains('field-label')) return; if(group){const heading=document.createElement('div');heading.className='editor-group';heading.textContent=group;form.insertBefore(heading,input)} const wrap=document.createElement('label');wrap.className='field-label';wrap.textContent=label;input.parentElement.insertBefore(wrap,input);wrap.appendChild(input); });
+    const note=document.createElement('p');note.className='editor-group';note.textContent='Test pricing applies only to the authorised acceptance account and never changes public commercial pricing.';form.insertBefore(note,document.getElementById('retailAcceptancePriceMajor').parentElement);
+    const benefit=document.getElementById('retailBenefits'); if(benefit){benefit.type='text'; benefit.placeholder='Add a benefit and press Enter'; benefit.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); const value=benefit.value.trim(); if(value) benefit.value += benefit.value.trim() ? `, ${value}` : value;}});}
+    const headerCancel=document.querySelector('#catalogueEditor .section-header .action-btn'); if(headerCancel){headerCancel.className='editor-close';headerCancel.textContent='×';headerCancel.title='Close editor';}
+    const footer=document.createElement('div');footer.className='editor-footer';footer.innerHTML='<button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button><button class="primary" type="submit">Save changes</button>';form.appendChild(footer); form.querySelectorAll('button.primary:not(.editor-footer button)').forEach(button=>button.remove());
+  }
   function openCatalogueEditor(plan) {
     window.catalogueEditing = { market: plan.market, id: plan.id, existing: plan };
     const symbol = plan.currency === 'INR' ? '₹' : 'R';
+    const currencyName = plan.currency === 'INR' ? 'INR' : 'ZAR';
     document.getElementById('catalogueEditorSubtitle').textContent = `${plan.name || plan.id} · ${plan.market.toUpperCase()}`;
     document.getElementById('retailName').value = plan.name || '';
     document.getElementById('retailDescription').value = plan.description || '';
@@ -1999,7 +2014,10 @@
     document.getElementById('retailBenefits').value = Array.isArray(plan.benefits) ? plan.benefits.join(', ') : '';
     document.getElementById('retailEnabled').checked = plan.enabled === true;
     document.getElementById('retailCurrency').textContent = symbol; document.getElementById('retailTestCurrency').textContent = symbol;
+    document.getElementById('retailCurrency').parentElement.firstChild.textContent = `Retail price (${currencyName}) `;
+    document.getElementById('retailTestCurrency').parentElement.firstChild.textContent = `Authorised test price (${currencyName}) `;
     document.getElementById('catalogueEditor').hidden = false;
+    enhanceCatalogueEditor();
   }
   async function loadCatalogue(market = 'in') {
     window.catalogueMarket = market; document.querySelectorAll('[data-package-market]').forEach(tab => tab.classList.toggle('active', tab.dataset.packageMarket === market));
