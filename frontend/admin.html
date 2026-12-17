@@ -1144,7 +1144,7 @@
     </div>
 
     <div class="page-content">
-      <section class="content-card" style="margin-bottom:1.5rem">
+      <section class="content-card admin-view" id="partnerManagement" style="margin-bottom:1.5rem">
         <div class="section-header"><div><h2><i class="fas fa-handshake"></i> Partner applications</h2><p>Approve, suspend and review FOTOJI reseller partners.</p></div><button class="refresh-btn" onclick="loadPartners()"><i class="fas fa-sync"></i> Refresh</button></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>Market</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead><tbody id="partnerRows"><tr><td colspan="5">No partner applications loaded.</td></tr></tbody></table></div>
       </section>
@@ -1447,6 +1447,9 @@
     const target = direct || [...document.querySelectorAll('.content-card')].find(card => card.textContent.includes(view === 'wholesaleManagement' ? 'Wholesale Pricing' : view === 'partnerManagement' ? 'Partner applications' : view === 'packageManagement' ? 'Package Management' : ''));
     if (target) { target.classList.add('view-active'); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
+  document.querySelectorAll('.page-content > section').forEach(section => {
+    if (section.textContent.includes('Wholesale Pricing') || section.textContent.includes('Partner applications')) section.classList.add('admin-view');
+  });
 
   function safeDocumentId(value) {
     const id = String(value || '');
