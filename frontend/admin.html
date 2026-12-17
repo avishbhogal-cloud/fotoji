@@ -1058,7 +1058,7 @@
     :root{--sidebar:#101a31;--ink:#172033;--muted:#64748b;--line:#e2e8f0;--surface:#fff;--page:#f5f7fb;--accent:#5b5bd6;--accent-dark:#4545ae;--success:#0f9f6e;--warning:#b7791f}
     body{background:var(--page);color:var(--ink);font-family:Inter,Poppins,system-ui,sans-serif}
     .sidebar{background:var(--sidebar);width:252px;box-shadow:8px 0 28px rgba(15,23,42,.08)}
-    .sidebar-logo{padding:1.6rem 1.4rem 1.3rem}.sidebar-logo img{height:27px;width:auto}.admin-badge{background:#4f46e5;font-size:.62rem;padding:3px 8px}
+    .sidebar-logo{padding:1.6rem 1.4rem 1.3rem}.sidebar-logo img{height:27px;width:auto;filter:none;object-fit:contain}.admin-badge{background:#4f46e5;font-size:.62rem;padding:3px 8px}
     .nav-section-label{color:#7c8aa5;padding:0 1.35rem;margin:1.5rem 0 .55rem;font-size:.63rem}.nav-item{margin:.15rem .7rem;padding:.7rem .8rem;border:0;border-radius:9px;color:#aebbd0}.nav-item:hover{background:rgba(255,255,255,.08);color:#fff}.nav-item.active{background:rgba(99,102,241,.22);border:0;color:#fff}.nav-item i{color:#91a4c2}.nav-item.active i{color:#c7d2fe}
     .main{margin-left:252px;background:var(--page)}.topbar{height:76px;background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);padding:0 2.25rem}.topbar-title{font-size:1.25rem;font-weight:700;color:var(--ink)}.refresh-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:.6rem .9rem;font-weight:650;box-shadow:none}.refresh-btn:hover{border-color:#a5b4fc;background:#f8faff}
     .page-content{max-width:1440px;padding:2rem 2.25rem}.content-card,.stat-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 20px rgba(15,23,42,.04)}.content-card{padding:1.5rem}.section-header{gap:1rem;margin-bottom:1.15rem}.section-header h2{font-size:1.05rem;color:var(--ink);letter-spacing:-.01em}.section-header p{color:var(--muted);font-size:.82rem;margin-top:.25rem}
@@ -1460,6 +1460,7 @@
     item?.classList.add('active');
     const titles = { packageManagement:'Package Management', wholesaleManagement:'Wholesale Pricing', partnerManagement:'Reseller Partners', settingsManagement:'Settings', auditManagement:'Audit History' };
     document.getElementById('topbarTitle').textContent = titles[view] || 'Dashboard Overview';
+    document.querySelectorAll('.stats-row,.chart-wrap').forEach(node => { node.style.display = view === 'overview' ? '' : 'none'; });
     document.querySelectorAll('.admin-view').forEach(node => node.classList.remove('view-active'));
     const direct = document.getElementById(view);
     const target = direct || [...document.querySelectorAll('.content-card')].find(card => card.textContent.includes(view === 'wholesaleManagement' ? 'Wholesale Pricing' : view === 'partnerManagement' ? 'Partner applications' : view === 'packageManagement' ? 'Package Management' : ''));
@@ -1982,7 +1983,7 @@
     const acceptanceRaw = document.getElementById('retailAcceptancePriceMajor').value;
     const acceptance = acceptanceRaw === '' ? '' : Number(acceptanceRaw);
     if (acceptance !== '' && (!Number.isFinite(acceptance) || acceptance <= 0)) return showCatalogueNotice('Enter a valid restricted test price or leave it blank.', true);
-    const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${id}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ name: document.getElementById('retailName').value.trim(), description: document.getElementById('retailDescription').value.trim(), priceMinor: Math.round(major * 100), acceptancePriceMinor: acceptance === '' ? '' : Math.round(acceptance * 100), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: Number(document.getElementById('retailVideoQuota').value), maxPhotoSizeBytes: Number(existing.maxPhotoSizeBytes || 10485760), maxVideoSizeBytes: Number(existing.maxVideoSizeBytes || 26214400), retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked, benefits: document.getElementById('retailBenefits').value.split(',').map(value => value.trim()).filter(Boolean) }) });
+    const response = await fetch(`${BACKEND}/api/admin/catalogue/${market}/${id}`, { method: 'PATCH', headers: await adminHeaders(), body: JSON.stringify({ name: document.getElementById('retailName').value.trim(), description: document.getElementById('retailDescription').value.trim(), priceMinor: Math.round(major * 100), acceptancePriceMinor: acceptance === '' ? '' : Math.round(acceptance * 100), photoQuota: Number(document.getElementById('retailQuota').value), videoQuota: Number(document.getElementById('retailVideoQuota').value), maxPhotoSizeBytes: Number(existing.maxPhotoSizeBytes || 10485760), maxVideoSizeBytes: Number(existing.maxVideoSizeBytes || 26214400), retentionDays: Number(document.getElementById('retailRetention').value), enabled: document.getElementById('retailEnabled').checked, benefits: document.getElementById('retailBenefits').value.split(/[,\n]/).map(value => value.trim()).filter(Boolean) }) });
     const data = await response.json(); if (!response.ok) return showCatalogueNotice(data.error || 'Unable to save catalogue', true); showCatalogueNotice('Package saved successfully.'); closeCatalogueEditor(); loadCatalogue(window.catalogueMarket || market);
   }
 
@@ -1992,12 +1993,14 @@
   function enhanceCatalogueEditor() {
     const form = document.querySelector('#catalogueEditor form'); if (!form || form.dataset.enhanced) return;
     form.dataset.enhanced = 'true';
+    form.querySelectorAll('button').forEach(button => button.remove());
+    ['Package information','Commercial pricing','Package allowances and validity','Included benefits','Restricted payment testing'].forEach((title,index)=>{const heading=document.createElement('div');heading.className='editor-group';heading.textContent=title;const anchor=form.children[index];form.insertBefore(heading,anchor);});
     const names = [['retailName','Package information','Package name'],['retailDescription',null,'Description'],['retailPriceMajor','Commercial pricing','Retail price'],['retailAcceptancePriceMajor','Restricted payment testing','Authorised test price'],['retailQuota','Package allowances and validity','Photo allowance'],['retailVideoQuota',null,'Video allowance'],['retailRetention',null,'Validity (days)'],['retailBenefits','Included benefits','Benefits']];
     names.forEach(([id,group,label]) => { const input=document.getElementById(id); if(!input || input.parentElement.classList.contains('field-label')) return; if(group){const heading=document.createElement('div');heading.className='editor-group';heading.textContent=group;form.insertBefore(heading,input)} const wrap=document.createElement('label');wrap.className='field-label';wrap.textContent=label;input.parentElement.insertBefore(wrap,input);wrap.appendChild(input); });
     const note=document.createElement('p');note.className='editor-group';note.textContent='Test pricing applies only to the authorised acceptance account and never changes public commercial pricing.';form.insertBefore(note,document.getElementById('retailAcceptancePriceMajor').parentElement);
-    const benefit=document.getElementById('retailBenefits'); if(benefit){benefit.type='text'; benefit.placeholder='Add a benefit and press Enter'; benefit.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); const value=benefit.value.trim(); if(value) benefit.value += benefit.value.trim() ? `, ${value}` : value;}});}
+    const benefit=document.getElementById('retailBenefits'); if(benefit){const textarea=document.createElement('textarea');textarea.id=benefit.id;textarea.rows=4;textarea.placeholder='One benefit per line';textarea.value=benefit.value;benefit.replaceWith(textarea);}
     const headerCancel=document.querySelector('#catalogueEditor .section-header .action-btn'); if(headerCancel){headerCancel.className='editor-close';headerCancel.textContent='×';headerCancel.title='Close editor';}
-    const footer=document.createElement('div');footer.className='editor-footer';footer.innerHTML='<button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button><button class="primary" type="submit">Save changes</button>';form.appendChild(footer); form.querySelectorAll('button.primary:not(.editor-footer button)').forEach(button=>button.remove());
+    const footer=document.createElement('div');footer.className='editor-footer';footer.innerHTML='<button type="button" class="action-btn" onclick="closeCatalogueEditor()">Cancel</button><button class="primary" type="submit">Save changes</button>';form.appendChild(footer);
   }
   function openCatalogueEditor(plan) {
     window.catalogueEditing = { market: plan.market, id: plan.id, existing: plan };
@@ -2014,8 +2017,8 @@
     document.getElementById('retailBenefits').value = Array.isArray(plan.benefits) ? plan.benefits.join(', ') : '';
     document.getElementById('retailEnabled').checked = plan.enabled === true;
     document.getElementById('retailCurrency').textContent = symbol; document.getElementById('retailTestCurrency').textContent = symbol;
-    document.getElementById('retailCurrency').parentElement.firstChild.textContent = `Retail price (${currencyName}) `;
-    document.getElementById('retailTestCurrency').parentElement.firstChild.textContent = `Authorised test price (${currencyName}) `;
+    const retailLabel = document.getElementById('retailCurrency').parentElement; retailLabel.firstChild.textContent = `Retail price (${currencyName}) `;
+    const testLabel = document.getElementById('retailTestCurrency').parentElement; testLabel.firstChild.textContent = `Authorised test price (${currencyName}) `;
     document.getElementById('catalogueEditor').hidden = false;
     enhanceCatalogueEditor();
   }
