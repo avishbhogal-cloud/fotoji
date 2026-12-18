@@ -2014,7 +2014,6 @@
     document.getElementById('v2RetailLabel').firstChild.textContent = `Retail price (${code}) `; document.getElementById('v2TestLabel').firstChild.textContent = `Authorised test price (${code}) `;
     document.getElementById('v2Name').value = plan.name || ''; document.getElementById('v2Description').value = plan.description || ''; document.getElementById('v2Retail').value = (Number(plan.priceMinor||0)/100).toFixed(2); document.getElementById('v2Test').value = plan.acceptancePriceMinor ? (Number(plan.acceptancePriceMinor)/100).toFixed(2) : ''; document.getElementById('v2Photos').value = plan.photoQuota || 0; document.getElementById('v2Videos').value = plan.videoQuota || 0; document.getElementById('v2Days').value = plan.retentionDays || 30; document.getElementById('v2Benefits').value = Array.isArray(plan.benefits) ? plan.benefits.join('\n') : ''; document.getElementById('v2Enabled').checked = plan.enabled === true; document.getElementById('catalogueEditorV2').hidden = false;
     return;
-    const symbol = plan.currency === 'INR' ? '₹' : 'R';
     const currencyName = plan.currency === 'INR' ? 'INR' : 'ZAR';
     document.getElementById('catalogueEditorSubtitle').textContent = `${plan.name || plan.id} · ${plan.market.toUpperCase()}`;
     document.getElementById('retailName').value = plan.name || '';
