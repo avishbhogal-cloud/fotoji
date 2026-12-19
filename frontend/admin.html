@@ -1459,6 +1459,7 @@
       .replace(/'/g, '&#39;');
   }
   function openAdminView(view, item) {
+    currentAdminView = view;
     document.querySelectorAll('.nav-item').forEach(node => node.classList.remove('active'));
     item?.classList.add('active');
     const titles = { packageManagement:'Package Management', wholesaleManagement:'Wholesale Pricing', partnerManagement:'Reseller Partners', settingsManagement:'Settings', auditManagement:'Audit History' };
@@ -1768,7 +1769,9 @@
 
   // ===== TAB SWITCHING =====
   const tabTitles = { overview: 'Dashboard Overview', users: 'All Users', uploads: 'All Uploads', folders: 'User Folders', payments: 'All Payments' };
+  let currentAdminView = 'overview';
   function switchTab(name) {
+    currentAdminView = name;
     document.getElementById('catalogueEditorV2')?.setAttribute('hidden',''); document.getElementById('catalogueEditor')?.setAttribute('hidden',''); window.catalogueEditing = null;
     document.querySelectorAll('.admin-view').forEach(node => node.classList.remove('view-active'));
     document.querySelectorAll('.stats-row,.chart-wrap').forEach(node => { node.style.display = name === 'overview' ? '' : 'none'; });
@@ -2040,6 +2043,8 @@
     enhanceCatalogueEditor();
   }
   async function loadCatalogue(market = 'in') {
+    const preserveOverview = currentAdminView === 'overview';
+    if (preserveOverview) setTimeout(() => document.querySelectorAll('.stats-row,.chart-wrap').forEach(node => { node.style.display = ''; }), 0);
     window.catalogueMarket = market; window.catalogueEditing = null; document.getElementById('catalogueEditor')?.setAttribute('hidden',''); document.getElementById('catalogueEditorV2')?.setAttribute('hidden',''); document.querySelectorAll('.stats-row,.chart-wrap').forEach(node => { node.style.display = 'none'; }); document.querySelectorAll('[data-package-market]').forEach(tab => tab.classList.toggle('active', tab.dataset.packageMarket === market));
     const body = document.getElementById('catalogueRows');
     try { const payload = await adminData(`/api/admin/catalogue?market=${encodeURIComponent(market)}`); catalogueCache = payload.plans || []; const plans = catalogueCache; const symbol = market === 'in' ? '₹' : 'R'; if (!plans.length) { body.innerHTML = '<tr><td colspan="6">No packages are configured for this market.</td></tr>'; return; } body.replaceChildren(...plans.map(plan => { const row = document.createElement('tr'); row.innerHTML = `<td><strong>${escapeHtml(plan.name || plan.id)}</strong><br><small>${escapeHtml(plan.description || '')}</small></td><td>${symbol}${(Number(plan.priceMinor || 0) / 100).toFixed(2)}</td><td>${plan.photoQuota || 0} photos · ${plan.videoQuota || 0} videos</td><td>${plan.retentionDays || 0} days</td><td>${plan.enabled ? 'Available' : 'Disabled'}</td><td><button class="action-btn" type="button">Edit</button></td>`; row.querySelector('button').onclick = () => openCatalogueEditor(plan); return row; })); } catch (error) { body.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`; }
