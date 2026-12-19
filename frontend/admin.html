@@ -1169,6 +1169,7 @@
 
       <div id="catalogueEditorV2" class="catalogue-editor-v2" hidden><div class="editor-v2-header"><div><h2>Edit Package</h2><p id="editorV2Subtitle"></p></div><button type="button" class="editor-v2-close" onclick="closeCatalogueEditorV2()" aria-label="Close">×</button></div><form id="catalogueFormV2" onsubmit="saveCatalogueV2(event)"><fieldset><legend>Package information</legend><label>Package name<input id="v2Name" required></label><label>Description<textarea id="v2Description" rows="3"></textarea></label></fieldset><fieldset><legend>Commercial pricing</legend><label id="v2RetailLabel">Retail price<input id="v2Retail" type="number" min="0" step="0.01" required></label><label class="check"><input id="v2Enabled" type="checkbox"> Available for purchase</label></fieldset><fieldset><legend>Package allowances</legend><label>Photos<input id="v2Photos" type="number" min="0" required></label><label>Videos<input id="v2Videos" type="number" min="0" required></label><label>Validity (days)<input id="v2Days" type="number" min="1" required></label></fieldset><fieldset><legend>Included benefits</legend><label>Benefits<textarea id="v2Benefits" rows="4" placeholder="One benefit per line"></textarea></label></fieldset><fieldset><legend>Restricted payment testing</legend><p>Only authorised acceptance accounts can use this price. It never changes public checkout pricing.</p><label id="v2TestLabel">Test price<input id="v2Test" type="number" min="0.01" step="0.01"></label></fieldset><div class="editor-v2-footer"><button type="button" class="action-btn" onclick="closeCatalogueEditorV2()">Cancel</button><button class="primary" type="submit">Save changes</button></div></form></div>
       <section id="catalogueEditorV3" class="catalogue-editor-v2" hidden><div class="editor-v2-header"><div><h2>Edit Package</h2><p id="editorV3Subtitle"></p></div><button type="button" class="editor-v2-close" onclick="closeCatalogueEditorV3()">×</button></div><form id="catalogueFormV3" onsubmit="saveCatalogueV3(event)"><fieldset><legend>Package information</legend><label>Package name<input id="v3Name" required></label><label>Description<textarea id="v3Description" rows="3"></textarea></label></fieldset><fieldset><legend>Commercial pricing</legend><label id="v3RetailLabel">Standard retail price<input id="v3Retail" type="number" min="0" step="0.01" required></label><label>Optional promotional price<input id="v3Promo" type="number" min="0.01" step="0.01"></label><label>Promotion start date<input id="v3PromoStart" type="datetime-local"></label><label>Promotion end date<input id="v3PromoEnd" type="datetime-local"></label><label class="check"><input id="v3Enabled" type="checkbox"> Available for purchase</label></fieldset><fieldset><legend>Package allowances</legend><label>Photo quota<input id="v3Photos" type="number" min="0" required></label><label>Video quota<input id="v3Videos" type="number" min="0" required></label><label>Validity in days<input id="v3Days" type="number" min="1" required></label><label>Maximum photo size (bytes)<input id="v3PhotoSize" type="number" min="1" required></label><label>Maximum video size (bytes)<input id="v3VideoSize" type="number" min="1" required></label></fieldset><fieldset><legend>Included benefits</legend><label>One benefit per line<textarea id="v3Benefits" rows="4"></textarea></label></fieldset><div class="editor-v2-footer"><button type="button" class="action-btn" onclick="closeCatalogueEditorV3()">Cancel</button><button class="primary" type="submit">Save changes</button></div></form></section>
+      <div id="dashboardOverviewContainer" class="dashboard-overview-container">
       <!-- Stats -->
       <div class="stats-row">
         <div class="stat-card blue">
@@ -1231,6 +1232,7 @@
         </div>
       </div>
 
+      </div>
       <!-- Users tab -->
       <div class="tab-panel" id="tab-users">
         <div class="table-card">
@@ -1459,6 +1461,7 @@
       .replace(/'/g, '&#39;');
   }
   function openAdminView(view, item) {
+    document.getElementById('dashboardOverviewContainer').style.display = 'none';
     currentAdminView = view;
     document.querySelectorAll('.nav-item').forEach(node => node.classList.remove('active'));
     item?.classList.add('active');
@@ -1772,6 +1775,7 @@
   let currentAdminView = 'overview';
   function switchTab(name) {
     currentAdminView = name;
+    document.getElementById('dashboardOverviewContainer').style.display = name === 'overview' ? '' : 'none';
     document.getElementById('catalogueEditorV2')?.setAttribute('hidden',''); document.getElementById('catalogueEditor')?.setAttribute('hidden',''); window.catalogueEditing = null;
     document.querySelectorAll('.admin-view').forEach(node => node.classList.remove('view-active'));
     document.querySelectorAll('.stats-row,.chart-wrap').forEach(node => { node.style.display = name === 'overview' ? '' : 'none'; });
