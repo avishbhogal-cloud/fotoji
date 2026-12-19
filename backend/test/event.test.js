@@ -78,7 +78,15 @@ test('event market identity is server-derived, immutable in owner edits, and ret
 
 test('market configuration localizes currency and prevents staging indexing', () => {
   assert.match(pricing, /currentMarket === 'in'/);
-  assert.match(pricing, /Available soon/);
+  assert.match(pricing, /Select Package/);
+  assert.doesNotMatch(pricing, /Available soon/);
+  assert.match(server, /db\.runTransaction\(async transaction =>/);
+  assert.match(server, /commercial_catalogue_audit/);
+  assert.match(server, /promotionalPriceMinor/);
+  assert.match(server, /promotionStartAt/);
+  assert.match(server, /promotionEndAt/);
+  assert.match(server, /plan\.priceMinor = plan\.promotionalPriceMinor/);
+  assert.match(server, /return plan;/);
   const appConfig = fs.readFileSync(path.join(__dirname, '../../frontend/app-config.js'), 'utf8');
   assert.match(appConfig, /noindex,nofollow/);
   assert.match(appConfig, /www\.fotoji\.co\.za/);
