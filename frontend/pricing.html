@@ -850,7 +850,13 @@
           const button = document.getElementById(`buy-${plan.id}`);
           if (button && plan.id !== 'free') { button.textContent = 'Select Package'; button.removeAttribute('aria-disabled'); button.onclick = () => selectPlan(plan.id); }
         });
-      } catch (error) { console.warn('Catalogue unavailable'); }
+      } catch (error) {
+        ['free', 'personal', 'event', 'pro'].forEach(id => {
+          const allowance = document.getElementById(`uploads-${id}`);
+          if (allowance && allowance.textContent.includes('Loading allowance')) allowance.textContent = 'Allowance unavailable — please retry';
+        });
+        console.warn('Catalogue unavailable');
+      }
     }
     async function configurePaymentCapability() {
       try {

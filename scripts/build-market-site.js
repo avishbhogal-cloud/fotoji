@@ -25,6 +25,9 @@ for (const market of names) {
   // used for commercial builds.
   let html = fs.readFileSync(path.join(root, 'frontend', `home-${market}.html`), 'utf8');
   html = html.replaceAll('href="index.html"', `href="https://${cfg.domain}/"`);
+  const nav = `<nav class="site-nav" aria-label="Primary"><a href="index.html#features">Features</a><a href="index.html#how">How It Works</a><a href="index.html#occasions">Occasions</a><a href="demo-gallery.html">Demo Gallery</a><a href="pricing.html">Pricing</a><a class="nav-cta" href="login.html">Log In</a></nav>`;
+  html = html.replace('</header>', `${nav}</header>`).replace('</head>', '<style>.site-nav{display:flex;gap:1rem;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:-2rem;margin-bottom:2rem}.site-nav a{color:#334155;text-decoration:none;font-weight:650}.site-nav .nav-cta{color:#fff;background:linear-gradient(115deg,#6d5dfc,#438bdc,#19b9ad);padding:.65rem 1rem;border-radius:10px}@media(max-width:700px){.site-nav{justify-content:flex-start;margin-top:1rem}}</style></head>');
+  html = html.replace('</footer>', '<div class="site-legal"><a href="disclaimer.html">Privacy & terms</a> · <a href="refunds.html">Refunds</a></div></footer>');
   fs.writeFileSync(path.join(out, 'index.html'), html);
   const pricingPath = path.join(out, 'pricing.html');
   let pricing = fs.readFileSync(pricingPath, 'utf8');
