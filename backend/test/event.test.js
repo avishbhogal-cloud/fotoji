@@ -108,6 +108,8 @@ test('PayFast supports optional passphrase and remains UID-gated for acceptance'
   assert.match(server, /PAYFAST_ACCEPTANCE_UID/);
   assert.match(server, /acceptanceOverride = await isPayFastAcceptanceUser\(req\)/);
   assert.match(server, /paymentChannelReady\('za', 'retail'\)\) && !acceptanceOverride/);
+  assert.match(server, /PAYFAST_ACCEPTANCE_PRICE_MINOR/);
+  assert.match(server, /acceptancePriceMinor \/ 100/);
 });
 
 test('partner portal uses approved server entitlements and secure handover primitives', () => {

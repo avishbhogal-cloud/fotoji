@@ -1714,7 +1714,10 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
 
   try {
     const plan = await getCommercialPlan('za', planId);
-    if (!plan || plan.enabled !== true) return res.status(409).json({ error: 'Package unavailable' });
+    if (!plan || (plan.enabled !== true && !acceptanceOverride)) return res.status(409).json({ error: 'Package unavailable' });
+    const configuredAcceptancePrice = Number(process.env.PAYFAST_ACCEPTANCE_PRICE_MINOR || 100);
+    const acceptancePriceMinor = acceptanceOverride && Number.isSafeInteger(configuredAcceptancePrice) && configuredAcceptancePrice > 0
+      ? configuredAcceptancePrice : plan.priceMinor;
     const checkoutId = crypto.randomBytes(24).toString('base64url');
     const capability = crypto.randomBytes(32).toString('base64url');
     const now = new Date();
@@ -1725,7 +1728,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
     await checkoutRef.create({
       email,
       planId,
-      expectedAmountCents: plan.priceMinor,
+      expectedAmountCents: acceptancePriceMinor,
       photoQuota: plan.photoQuota,
       videoQuota: plan.videoQuota,
       zipEnabled: plan.zipEnabled !== false,
@@ -1747,7 +1750,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
       cancel_url: `${checkoutFrontendUrl}/payment-return.html?${returnParams}&cancelled=1`,
       notify_url: `${BACKEND_PUBLIC_URL}/api/payfast-notify`,
       m_payment_id: checkoutId,
-      amount: (plan.priceMinor / 100).toFixed(2),
+      amount: (acceptancePriceMinor / 100).toFixed(2),
       item_name: `Fotoji ${plan.name} plan`,
       email_address: email
     };
