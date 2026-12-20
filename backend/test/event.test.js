@@ -102,6 +102,14 @@ test('market resolution maps both hosting and commercial origins', () => {
   assert.match(server, /const originMarket = marketForHost/);
 });
 
+test('PayFast supports optional passphrase and remains UID-gated for acceptance', () => {
+  assert.doesNotMatch(server, /PAYFAST_MERCHANT_KEY && process\.env\.PAYFAST_PASSPHRASE && process\.env\.PAYFAST_PROCESS_URL/);
+  assert.match(server, /function isPayFastAcceptanceUser\(req\)/);
+  assert.match(server, /PAYFAST_ACCEPTANCE_UID/);
+  assert.match(server, /acceptanceOverride = await isPayFastAcceptanceUser\(req\)/);
+  assert.match(server, /paymentChannelReady\('za', 'retail'\)\) && !acceptanceOverride/);
+});
+
 test('partner portal uses approved server entitlements and secure handover primitives', () => {
   assert.match(server, /app\.post\('\/api\/partners\/apply', requireAuth/);
   assert.match(server, /status !== 'approved'/);

@@ -237,9 +237,16 @@ async function paymentChannelEnabled(market, channel) {
 
 async function paymentChannelReady(market, channel) {
   const configured = market === 'za'
-    ? Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PASSPHRASE && process.env.PAYFAST_PROCESS_URL && process.env.PAYFAST_VALIDATION_URL)
+    ? Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PROCESS_URL && process.env.PAYFAST_VALIDATION_URL)
     : Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
   return configured && await paymentChannelEnabled(market, channel);
+}
+
+async function isPayFastAcceptanceUser(req) {
+  const expectedUid = String(process.env.PAYFAST_ACCEPTANCE_UID || '').trim();
+  const header = String(req.headers.authorization || '');
+  if (!expectedUid || !header.startsWith('Bearer ')) return false;
+  try { return (await admin.auth().verifyIdToken(header.slice(7))).uid === expectedUid; } catch { return false; }
 }
 
 function safeExternalUrl(value) {
@@ -1699,7 +1706,8 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
   }
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  if (!(await paymentChannelReady('za', 'retail'))) return res.status(503).json({ error: merchantId && merchantKey ? 'South African checkout is not yet enabled' : 'Checkout is not configured' });
+  const acceptanceOverride = await isPayFastAcceptanceUser(req);
+  if (!(await paymentChannelReady('za', 'retail')) && !acceptanceOverride) return res.status(503).json({ error: merchantId && merchantKey ? 'South African checkout is not yet enabled' : 'Checkout is not configured' });
   if (!merchantId || !merchantKey || !FRONTEND_PUBLIC_URL || !BACKEND_PUBLIC_URL) {
     return res.status(503).json({ error: 'Checkout is not configured' });
   }
