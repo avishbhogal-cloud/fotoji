@@ -3,7 +3,6 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const template = fs.readFileSync(path.join(root, 'frontend', 'market-template.html'), 'utf8');
 const markets = {
   in: { lang: 'en-IN', country: 'India', domain: 'www.fotoji.in', prices: 'Starter ₹0 · Personal ₹499 · Event ₹799 · Pro ₹1,499', title: 'Fotoji India | Every celebration, together.', description: 'Collect every guest photo and video from your Indian celebration in one private gallery.' },
   za: { lang: 'en-ZA', country: 'South Africa', domain: 'www.fotoji.co.za', prices: 'Starter R0 · Personal R150 · Event R200 · Pro R450', title: 'Fotoji South Africa | Every celebration, together.', description: 'Collect every guest photo and video from your South African celebration in one private gallery.' }
@@ -21,8 +20,21 @@ for (const market of names) {
     const target = path.join(out, entry.name);
     fs.cpSync(source, target, { recursive: true, force: true });
   }
-  const html = template.replaceAll('{{LANG}}', cfg.lang).replaceAll('{{COUNTRY}}', cfg.country).replaceAll('{{DOMAIN}}', cfg.domain).replaceAll('{{CANONICAL}}', `https://${cfg.domain}/`).replaceAll('{{TITLE}}', cfg.title).replaceAll('{{DESCRIPTION}}', cfg.description).replaceAll('{{PRICES}}', cfg.prices).replaceAll('{{MARKET}}', market);
+  // The market-specific home documents are the authoritative professional
+  // homepage implementations. The old minimal template is intentionally not
+  // used for commercial builds.
+  let html = fs.readFileSync(path.join(root, 'frontend', `home-${market}.html`), 'utf8');
+  html = html.replaceAll('href="index.html"', `href="https://${cfg.domain}/"`);
   fs.writeFileSync(path.join(out, 'index.html'), html);
+  const pricingPath = path.join(out, 'pricing.html');
+  let pricing = fs.readFileSync(pricingPath, 'utf8');
+  const currency = market === 'in' ? '₹' : 'R';
+  const amounts = market === 'in' ? { personal: 499, event: 799, pro: 1499 } : { personal: 150, event: 200, pro: 450 };
+  const quotas = { free: 10, personal: 100, event: 250, pro: 500 };
+  for (const [id, amount] of Object.entries(amounts)) pricing = pricing.replace(new RegExp(`(id="price-${id}"[^>]*>)[^<]+`), `$1${currency}${amount} `);
+  for (const [id, quota] of Object.entries(quotas)) pricing = pricing.replace(`id="uploads-${id}">Loading allowance…`, `id="uploads-${id}">Up to ${quota} photos`);
+  pricing = pricing.replace(/const amounts = \{[^;]+; if \(node\) node\.textContent = `\$\{marketConfig\.currencySymbol\}\$\{amounts\[plan\]\}`;/, 'if (node && !indiaAcceptancePrice) node.firstChild.textContent = node.firstChild.textContent;');
+  fs.writeFileSync(pricingPath, pricing);
   fs.writeFileSync(path.join(out, 'market.json'), JSON.stringify({ market, domain: cfg.domain, currency: market === 'in' ? 'INR' : 'ZAR', canonical: `https://${cfg.domain}/` }, null, 2) + '\n');
   console.log(`Built dist/${market}/index.html`);
 }
