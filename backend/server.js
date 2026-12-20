@@ -47,13 +47,13 @@ const EVENT_IDENTITY_FIELDS = Object.freeze({
 });
 
 function requestMarket(req) {
-  const configured = resolveMarket({ configured: process.env.FOTOJI_MARKET });
-  if (configured) return configured;
   const origin = String(req.get('origin') || '').trim();
   try {
     const originMarket = marketForHost(new URL(origin).hostname);
     if (originMarket) return originMarket;
   } catch { /* ignore malformed optional browser metadata */ }
+  const configured = resolveMarket({ configured: process.env.FOTOJI_MARKET });
+  if (configured) return configured;
   return CONFIGURED_EVENT_MARKET;
 }
 

@@ -15,7 +15,8 @@ const MARKET_CONFIG = Object.freeze({
 
 const MARKET_HOSTS = Object.freeze({
   'www.fotoji.co.za': 'za', 'fotoji.co.za': 'za',
-  'www.fotoji.in': 'in', 'fotoji.in': 'in'
+  'www.fotoji.in': 'in', 'fotoji.in': 'in',
+  'fotoji-za.web.app': 'za', 'fotoji-staging.web.app': 'in'
 });
 
 function marketForHost(host) {

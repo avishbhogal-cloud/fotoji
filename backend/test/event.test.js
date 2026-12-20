@@ -93,6 +93,15 @@ test('market configuration localizes currency and prevents staging indexing', ()
   assert.match(appConfig, /www\.fotoji\.in/);
 });
 
+test('market resolution maps both hosting and commercial origins', () => {
+  const config = fs.readFileSync(path.join(__dirname, '../market-config.js'), 'utf8');
+  assert.match(config, /fotoji-za\.web\.app': 'za'/);
+  assert.match(config, /fotoji-staging\.web\.app': 'in'/);
+  assert.match(config, /www\.fotoji\.co\.za': 'za'/);
+  assert.match(config, /www\.fotoji\.in': 'in'/);
+  assert.match(server, /const originMarket = marketForHost/);
+});
+
 test('partner portal uses approved server entitlements and secure handover primitives', () => {
   assert.match(server, /app\.post\('\/api\/partners\/apply', requireAuth/);
   assert.match(server, /status !== 'approved'/);
