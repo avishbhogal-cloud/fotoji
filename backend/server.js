@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const { effectiveCommercialPlan } = require('./lib/commercial-pricing');
 const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
@@ -217,9 +218,7 @@ async function getCommercialPlan(market, planId) {
   try {
     const doc = await db.collection('commercial_catalogue').doc(`${market}_${canonical}`).get();
     const plan = doc.exists ? { ...fallback, ...doc.data(), id: canonical, market } : { ...fallback, market };
-    const now = Date.now(); const start = plan.promotionStartAt ? new Date(plan.promotionStartAt).getTime() : null; const end = plan.promotionEndAt ? new Date(plan.promotionEndAt).getTime() : null;
-    if (Number.isSafeInteger(plan.promotionalPriceMinor) && plan.promotionalPriceMinor >= 0 && (!start || now >= start) && (!end || now <= end)) plan.priceMinor = plan.promotionalPriceMinor;
-    return plan;
+    return effectiveCommercialPlan(plan);
   } catch { return { ...fallback, market }; }
 }
 async function paymentChannelEnabled(market, channel) {

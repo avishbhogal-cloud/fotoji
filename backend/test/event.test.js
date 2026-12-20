@@ -85,8 +85,8 @@ test('market configuration localizes currency and prevents staging indexing', ()
   assert.match(server, /promotionalPriceMinor/);
   assert.match(server, /promotionStartAt/);
   assert.match(server, /promotionEndAt/);
-  assert.match(server, /plan\.priceMinor = plan\.promotionalPriceMinor/);
-  assert.match(server, /return plan;/);
+  assert.match(server, /effectiveCommercialPlan\(plan\)/);
+  assert.match(server, /return effectiveCommercialPlan\(plan\);/);
   const appConfig = fs.readFileSync(path.join(__dirname, '../../frontend/app-config.js'), 'utf8');
   assert.match(appConfig, /noindex,nofollow/);
   assert.match(appConfig, /www\.fotoji\.co\.za/);
