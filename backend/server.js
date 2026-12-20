@@ -221,6 +221,11 @@ async function getCommercialPlan(market, planId) {
     return effectiveCommercialPlan(plan);
   } catch { return { ...fallback, market }; }
 }
+function zipDownloadAllowed(eventData = {}) {
+  return typeof eventData.zipEnabled === 'boolean'
+    ? eventData.zipEnabled
+    : !eventData.planId || canonicalPlanId(eventData.planId) !== 'free';
+}
 async function paymentChannelEnabled(market, channel) {
   try {
     const doc = await db.collection('payment_activation').doc(`${market}_${channel}`).get();
@@ -782,6 +787,7 @@ app.post('/api/events', requireAuth, async (req, res) => {
         market: requestMarket(req),
         environment: APP_ENV,
         planId: entitlement.planId,
+        zipEnabled: entitlement.zipEnabled !== false,
         photoQuota: entitlement.photoQuota,
         uploadCount: 0,
         pendingUploadCount: 0,
@@ -1380,6 +1386,7 @@ app.get('/api/gallery/download', requireAuth, downloadLimiter, async (req, res) 
     const ownerId = req.user.uid;
     const event = await resolveOwnedEvent(ownerId, req.query.eventId);
     if (event.error) return res.status(event.statusCode).json({ error: event.error });
+    if (!event.legacy && !zipDownloadAllowed(event.data || {})) return res.status(403).json({ error: 'ZIP downloads are not included in this package' });
     await releaseExpiredReservations(event);
     const uploadsSnap = event.legacy
       ? await db.collection('uploads').where('userId', '==', ownerId).get()
@@ -1713,6 +1720,7 @@ app.post('/api/checkouts', checkoutLimiter, async (req, res) => {
       expectedAmountCents: plan.priceMinor,
       photoQuota: plan.photoQuota,
       videoQuota: plan.videoQuota,
+      zipEnabled: plan.zipEnabled !== false,
       maxPhotoSizeBytes: plan.maxPhotoSizeBytes,
       maxVideoSizeBytes: plan.maxVideoSizeBytes,
       activeDays: plan.retentionDays,
@@ -1863,6 +1871,7 @@ app.post('/api/payfast-notify', async (req, res) => {
           planId: checkout.planId,
           photoQuota: checkout.photoQuota,
           videoQuota: checkout.videoQuota || 0,
+          zipEnabled: checkout.zipEnabled !== false,
           maxPhotoSizeBytes: checkout.maxPhotoSizeBytes || INITIAL_MEDIA_LIMITS.maxPhotoSizeBytes,
           maxVideoSizeBytes: checkout.maxVideoSizeBytes || INITIAL_MEDIA_LIMITS.maxVideoSizeBytes,
           uploadCount: 0,

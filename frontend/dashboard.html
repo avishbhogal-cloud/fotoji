@@ -931,6 +931,11 @@
           ? eventPayload.event.market
           : null;
         const legacy = eventPayload.event.legacy === true;
+        const downloadButton = document.getElementById('downloadAllBtn');
+        if (downloadButton && eventPayload.event.zipEnabled === false) {
+          downloadButton.disabled = true;
+          downloadButton.title = 'ZIP downloads are not included in this package';
+        }
         const eventRef = legacy
           ? db.collection('users').doc(currentUser.uid)
           : db.collection('events').doc(selectedEventId);
